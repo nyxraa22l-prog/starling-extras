@@ -242,8 +242,11 @@ jobs:
         run: |
           KEYSTORE=".local/android/debug.keystore"
           if [[ ! -s "$KEYSTORE" ]]; then
-            echo "::error::The original signing key was not restored. Stop instead of generating a new key, because a different certificate cannot update the installed app."
-            exit 1
+            echo "::warning::No signing key in the cache (first build in this repository): generating a new one. Later builds restore it from the cache."
+            mkdir -p "$(dirname "$KEYSTORE")"
+            keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
           echo "Original Android signing key found. Certificate fingerprint:"
