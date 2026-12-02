@@ -39,7 +39,7 @@ pub const ANDROID_BUNDLED: [&str; 20] = [
     "connected_textures",
     "armorhud",
     "jade",
-    "basic_hud",
+    "nyxclient",
     "appleskin",
     "visuality_horizon",
     "punchy",

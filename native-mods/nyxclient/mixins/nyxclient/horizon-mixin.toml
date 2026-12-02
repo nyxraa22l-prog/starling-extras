@@ -1,0 +1,393 @@
+[mod]
+id = "nyxclient"
+version = "1.7.4"
+priority = 100
+
+# Pinned to the game being built (NyxRecorder hooks the renderer's private
+# Readback::present; NyxReplay hooks the camera, turn and body functions).
+# Starling sets this to its own commit when it compiles.
+[compatibility]
+horizon_revision = "0000000000000000000000000000000000000000"
+
+# ---- NyxMusic: the built-in song ----
+[[module]]
+id = "nyx_music"
+file = "crates/horizon-client-render/src/lib.rs"
+name = "nyxmusic"
+source = "nyx_music.rs"
+visibility = "pub"
+
+# ---- NyxRecorder ----
+[[module]]
+id = "rec_recorder"
+file = "crates/horizon-client-render/src/lib.rs"
+name = "nyxrecorder"
+source = "rec_recorder.rs"
+visibility = "pub"
+
+# The finished frame, HUD included, right before it is presented.
+[[injection]]
+id = "rec_capture"
+kind = "HEAD"
+target = "horizon_client_render::gfx::readback::Readback::present"
+helper = "rec_capture.rs"
+bindings = [
+  { name = "device", ty = "&wgpu::Device", value = "device" },
+  { name = "encoder", ty = "&mut wgpu::CommandEncoder", value = "&mut *encoder" },
+  { name = "surface", ty = "&wgpu::Texture", value = "surface" },
+]
+
+[[injection]]
+id = "rec_command"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_command"
+helper = "rec_command.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "command", ty = "&str", value = "command" },
+  { name = "ran", ty = "&mut bool", value = "&mut *ran" },
+]
+
+[[injection]]
+id = "rec_commands"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_commands"
+helper = "rec_commands.rs"
+bindings = [
+  { name = "commands", ty = "&mut Vec<&'static str>", value = "&mut *commands" },
+]
+
+[[injection]]
+id = "rec_tick"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_tick"
+helper = "rec_tick.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
+
+[[injection]]
+id = "rec_key"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_key"
+helper = "rec_key.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "key", ty = "&str", value = "key" },
+  { name = "pressed", ty = "bool", value = "pressed" },
+]
+
+[[module]]
+id = "rep_runtime"
+file = "crates/horizon-client/src/game.rs"
+name = "nyxreplay"
+source = "rep_runtime.rs"
+
+[[module]]
+id = "rep_glue"
+file = "crates/horizon-client/src/game.rs"
+name = "nyxreplay_glue"
+source = "rep_glue.rs"
+
+[[injection]]
+id = "rep_command"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_command"
+helper = "rep_command.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "command", ty = "&str", value = "command" },
+  { name = "ran", ty = "&mut bool", value = "&mut *ran" },
+]
+
+[[injection]]
+id = "rep_commands"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_commands"
+helper = "rep_commands.rs"
+bindings = [
+  { name = "commands", ty = "&mut Vec<&'static str>", value = "&mut *commands" },
+]
+
+[[injection]]
+id = "rep_tick"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_tick"
+helper = "rep_tick.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
+
+[[injection]]
+id = "rep_frame"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_frame"
+helper = "rep_frame.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "elapsed", ty = "std::time::Duration", value = "elapsed" },
+]
+
+[[injection]]
+id = "rep_key"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_key"
+helper = "rep_key.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "key", ty = "&str", value = "key" },
+  { name = "pressed", ty = "bool", value = "pressed" },
+]
+
+[[injection]]
+id = "rep_hud"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_hud"
+helper = "rep_hud.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+  { name = "corners", ty = "&mut horizon_client::extras_hud::Corners", value = "&mut *corners" },
+]
+
+[[injection]]
+id = "rep_camera"
+kind = "HEAD"
+cancellable = true
+# Ahead of other camera mods while a replay is shown.
+priority = 200
+target = "horizon_client::game::perspective::Game<'_>::camera_view"
+helper = "rep_camera.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+]
+
+[[injection]]
+id = "rep_turn"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::perspective::Game<'_>::turn_player"
+helper = "rep_turn.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+]
+
+[[injection]]
+id = "rep_body"
+kind = "HEAD"
+cancellable = true
+# Ahead of other camera mods while a replay is shown.
+priority = 200
+target = "horizon_client::game::perspective::Game<'_>::own_body_in_view"
+helper = "rep_body.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+]
+
+# ---- LumiNyx Client menu (luminous glass look) ----
+[[module]]
+id = "gui_panel"
+file = "crates/horizon-client/src/game.rs"
+name = "nyxgui"
+source = "gui_panel.rs"
+
+[[injection]]
+id = "gui_commands"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_commands"
+helper = "gui_commands.rs"
+bindings = [
+  { name = "commands", ty = "&mut Vec<&'static str>", value = "&mut *commands" },
+]
+
+[[injection]]
+id = "gui_command"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_command"
+helper = "gui_command.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "command", ty = "&str", value = "command" },
+  { name = "ran", ty = "&mut bool", value = "&mut *ran" },
+]
+
+[[injection]]
+id = "gui_key"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_key"
+helper = "gui_key.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "key", ty = "&str", value = "key" },
+  { name = "pressed", ty = "bool", value = "pressed" },
+]
+
+[[injection]]
+id = "gui_draw"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::options::Game<'_>::draw_options"
+helper = "gui_draw.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+]
+
+[[injection]]
+id = "gui_mouse"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::options::Game<'_>::options_mouse"
+helper = "gui_mouse.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "pressed", ty = "bool", value = "pressed" },
+  { name = "right", ty = "bool", value = "right" },
+]
+
+[[injection]]
+id = "gui_drag"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::options::Game<'_>::options_drag"
+helper = "gui_drag.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
+
+[[injection]]
+id = "gui_optkey"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::options::Game<'_>::options_key"
+helper = "gui_optkey.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "key", ty = "winit::keyboard::KeyCode", value = "key" },
+  { name = "text", ty = "Option<&str>", value = "text" },
+]
+
+[[injection]]
+id = "gui_scroll"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::options::Game<'_>::options_scroll"
+helper = "gui_scroll.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "amount", ty = "f32", value = "amount" },
+]
+
+[[injection]]
+id = "gui_shortcut"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::options::Game<'_>::options_shortcut"
+helper = "gui_shortcut.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
+
+[[injection]]
+id = "gui_frame"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_frame"
+helper = "gui_frame.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "elapsed", ty = "std::time::Duration", value = "elapsed" },
+]
+
+[[injection]]
+id = "gui_list"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_mods"
+helper = "gui_list.rs"
+bindings = [
+  { name = "mods", ty = "&mut Vec<crate::game::native_hooks::NativeMod>", value = "&mut *mods" },
+]
+
+[[injection]]
+id = "gui_settings"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_settings"
+helper = "gui_settings.rs"
+bindings = [
+  { name = "mod_id", ty = "&str", value = "mod_id" },
+  { name = "buttons", ty = "&mut Vec<String>", value = "&mut *buttons" },
+]
+
+[[injection]]
+id = "gui_click"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_settings_click"
+helper = "gui_click.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "mod_id", ty = "&str", value = "mod_id" },
+  { name = "button", ty = "usize", value = "button" },
+]
+
+# Crosshair, FPS and coordinates drawn over the world.
+[[injection]]
+id = "gui_hud"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_hud"
+helper = "gui_hud.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+  { name = "corners", ty = "&mut horizon_client::extras_hud::Corners", value = "&mut *corners" },
+]
+
+# ---- Extra HUD (1.6.6) ----
+[[module]]
+id = "extra_hud"
+file = "crates/horizon-client/src/game.rs"
+name = "nyxextra"
+source = "nyx_extra.rs"
+
+[[bridge]]
+id = "cooldown_entries"
+kind = "GET"
+target = "horizon_items::cooldowns::Cooldowns"
+member = "entries"
+
+[[bridge]]
+id = "cooldown_tick"
+kind = "GET"
+target = "horizon_items::cooldowns::Cooldowns"
+member = "tick_count"
+
+[[injection]]
+id = "extra_totem"
+kind = "HEAD"
+target = "horizon_client::game::totem::Game<'_>::totem_event"
+helper = "extra_totem.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "body", ty = "&Body", value = "&body" },
+  { name = "own", ty = "bool", value = "own" },
+]
+
+[[injection]]
+id = "extra_health"
+kind = "HEAD"
+target = "horizon_client::game::remote_mob_data::Game<'_>::remote_mob_data"
+helper = "extra_health.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "id", ty = "i32", value = "id" },
+  { name = "values", ty = "&[(u8, i32, horizon_protocol::entity_data::Value)]", value = "values" },
+]
+
+[[injection]]
+id = "extra_tab"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::scoreboard::Game<'_>::draw_tab_list"
+helper = "extra_tab.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+]
