@@ -930,6 +930,14 @@ pub fn server_pack(id: u128, path: &Path) -> Option<Pack> {
         Source::Zip(path.to_path_buf()),
     )
 }
+/// LumiNyx: the built-in, locked pack (a zip written from the APK's own bytes).
+pub fn builtin_pack(path: &Path) -> Option<Pack> {
+    pack(
+        "server/4c756d694e797800000000000000a001/lumi-pack.zip".to_string(),
+        Text::literal("LumiNyx Glass"),
+        Source::Zip(path.to_path_buf()),
+    )
+}
 /// The packs to apply for an options.txt `resourcePacks` list (bottom first).
 pub fn enabled(all: &[Pack], ids: &[String]) -> Vec<Pack> {
     ids.iter()

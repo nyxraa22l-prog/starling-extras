@@ -61,6 +61,17 @@ pub fn open_uri(uri: &str) {
     #[cfg(not(windows))]
     open_folder(Path::new(uri));
 }
+static LUMI_PACK: &[u8] = include_bytes!("../../assets/lumi-pack.zip");
+/// LumiNyx: the locked built-in pack, written to the cache so it can be read as a zip.
+fn lumi_pack() -> Option<Pack> {
+    let dir = cache_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("lumi-pack.zip");
+    if std::fs::read(&path).ok().as_deref() != Some(LUMI_PACK) {
+        std::fs::write(&path, LUMI_PACK).ok()?;
+    }
+    packs::builtin_pack(&path)
+}
 /// The resource root to load from, given the vanilla root, the selection and
 /// a server's packs, which go on top (`Pack.Position.TOP`, fixed).
 pub fn startup_root(
@@ -70,6 +81,7 @@ pub fn startup_root(
 ) -> std::io::Result<PathBuf> {
     let all = packs::discover(vanilla, &packs_dir());
     let mut enabled = packs::enabled(&all, selected);
+    enabled.extend(lumi_pack());
     enabled.extend_from_slice(server);
     packs::resource_root(vanilla, &enabled, &cache_dir())
 }
@@ -142,6 +154,7 @@ pub(super) fn pack_infos(vanilla: &Path, server: &[Pack]) -> Vec<PackInfo> {
         .iter()
         .map(info)
         .collect();
+    infos.extend(lumi_pack().iter().map(downloaded_info));
     infos.extend(server.iter().map(downloaded_info));
     infos.push(vanilla_info(vanilla));
     infos
