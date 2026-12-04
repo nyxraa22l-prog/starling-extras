@@ -195,8 +195,9 @@ impl Game<'_> {
         let card_h = pad + 26.0 + 12.0 + lines.len() as f32 * 21.0 + 22.0 + button_h + pad;
         let (x, y) = ((w - card_w) / 2.0, ((h - card_h) / 2.0).max(8.0));
         ui.rounded(x, y, card_w, card_h, 14.0, color::BG);
-        ui.border(x, y, card_w, card_h, 14.0, color::BORDER);
-        ui.text(Face::Semibold, 18.0, x + pad, y + pad, color::TEXT, title);
+        ui.glass_card(x, y, card_w, card_h);
+        ui.logo_badge(x + pad, y + pad - 2.0, 28.0);
+        ui.text(Face::Semibold, 18.0, x + pad + 38.0, y + pad, color::TEXT, title);
         let mut ty = y + pad + 26.0 + 12.0;
         for line in &lines {
             ui.text(Face::Regular, 14.0, x + pad, ty, color::MUTED, line);
@@ -211,6 +212,9 @@ impl Game<'_> {
             (other_rect, other, color::RAISED, color::TEXT),
         ] {
             ui.rounded(rect[0], rect[1], rect[2], rect[3], 10.0, fill);
+            if fill == color::RAISED {
+                ui.border(rect[0], rect[1], rect[2], rect[3], 10.0, color::GLASS_EDGE);
+            }
             ui.text_centered(
                 Face::Semibold,
                 15.0,

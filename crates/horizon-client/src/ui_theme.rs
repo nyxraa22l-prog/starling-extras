@@ -67,6 +67,10 @@ pub mod color {
     pub const DANGER: u32 = hex(P.danger, 255);
     pub const SUCCESS: u32 = hex(P.success, 255);
     pub const WHITE: u32 = hex(0xffffff, 255);
+    /// LumiNyx glass: a see-through white plate, a pale cyan edge, and the violet end of the bar.
+    pub const GLASS: u32 = hex(0xffffff, 20);
+    pub const GLASS_EDGE: u32 = hex(0xa5f3fc, 130);
+    pub const VIOLET: u32 = hex(0xa78bfa, 255);
     pub fn with_alpha(c: u32, a: f32) -> u32 {
         let base = (c >> 24) as f32;
         (c & 0x00ff_ffff) | ((base * a.clamp(0.0, 1.0)).round() as u32) << 24
@@ -546,6 +550,47 @@ impl<'a> Ui<'a> {
         width
     }
     /// Text in a `1.45 × size` line box whose top is `y`.
+    /// LumiNyx glass card: a faint cyan halo, a see-through plate and a pale edge.
+    pub fn glass_card(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.rounded(
+            x - 1.5,
+            y - 1.5,
+            w + 3.0,
+            h + 3.0,
+            15.5,
+            color::hex(0x22d3ee, 18),
+        );
+        self.rounded(x, y, w, h, 14.0, color::GLASS);
+        self.border(x, y, w, h, 14.0, color::GLASS_EDGE);
+    }
+    /// The small "N" badge that goes before a card's title.
+    pub fn logo_badge(&mut self, x: f32, y: f32, size: f32) {
+        self.rounded(x, y, size, size, size * 0.34, color::hex(0x22d3ee, 46));
+        self.border(x, y, size, size, size * 0.34, color::ACCENT);
+        self.text_centered(
+            Face::Semibold,
+            size * 0.6,
+            x + size / 2.0,
+            y + size * 0.2,
+            color::hex(0xc4b5fd, 255),
+            "N",
+        );
+    }
+    /// A progress bar that runs cyan, then violet.
+    pub fn gradient_bar(&mut self, x: f32, y: f32, w: f32, h: f32, done: f32) {
+        let done = done.clamp(0.0, 1.0);
+        self.rounded(x, y, w, h, h / 2.0, color::RAISED);
+        if done <= 0.0 {
+            return;
+        }
+        let fill_w = (w * done).max(h);
+        self.rounded(x, y, fill_w, h, h / 2.0, color::VIOLET);
+        let cyan_w = (w * done.min(0.55)).max(h.min(fill_w));
+        self.rounded(x, y, cyan_w, h, h / 2.0, color::ACCENT);
+        if done > 0.55 {
+            self.fill(x + cyan_w - h / 2.0, y, h / 2.0, h, color::ACCENT);
+        }
+    }
     pub fn text(&mut self, face: Face, size: f32, x: f32, y: f32, color: u32, text: &str) -> f32 {
         self.text_line(face, size, (size * 1.45).round(), x, y, color, text)
     }

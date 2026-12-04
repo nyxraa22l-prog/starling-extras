@@ -1746,8 +1746,8 @@ fn hub_metrics(w: f32, h: f32) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32) 
     let dx = (w - dw) * 0.5;
     let dy = (h - dh) * 0.5;
     let side_w = (dw * 0.25).clamp(114.0, 148.0);
-    let cx = dx + side_w + 16.0;
-    let cw = dw - side_w - 32.0;
+    let cx = dx + side_w + 22.0;
+    let cw = dw - side_w - 36.0;
     let body_top = dy + 54.0;
     let body_h = (dh - 64.0).max(160.0);
     (dw, dh, dx, dy, side_w, cx, cw, body_top, body_h)
@@ -2912,56 +2912,53 @@ impl TouchUi {
         let dy = dy_base + slide_y;
         let body_top = body_top_base + slide_y;
 
-        ui.rounded(
-            dx - 2.0,
-            dy - 2.0,
-            dw + 4.0,
-            dh + 4.0,
-            22.0,
-            color::with_alpha(theme.accent, 0.07 * fa),
-        );
-        ui.rounded(dx, dy, dw, dh, 20.0, surface_bg);
+        // Two glass cards: the sidebar on the left, the page on the right.
+        let csx = dx + side_w + 8.0;
+        let csw = dw - side_w - 8.0;
+        for (rx, rw) in [(dx, side_w), (csx, csw)] {
+            ui.rounded(
+                rx - 2.0,
+                dy - 2.0,
+                rw + 4.0,
+                dh + 4.0,
+                16.0,
+                color::with_alpha(theme.accent, 0.07 * fa),
+            );
+            ui.rounded(rx, dy, rw, dh, 14.0, surface_bg);
+            ui.stroke_rounded(rx, dy, rw, dh, 14.0, 1.2, border_c);
+            ui.stroke_rounded(
+                rx + 2.0,
+                dy + 2.0,
+                rw - 4.0,
+                dh - 4.0,
+                12.0,
+                1.0,
+                color::with_alpha(theme.accent, 0.22 * fa),
+            );
+        }
+        ui.fill(csx + 12.0, dy + 47.0, csw - 24.0, 1.0, border_c);
 
-        // Left Sidebar Background & Vertical Divider
-        ui.rounded(dx + 2.0, dy + 48.0, side_w, dh - 50.0, 16.0, sidebar_bg);
-        ui.fill(dx + side_w, dy + 48.0, 1.0, dh - 48.0, border_c);
-        ui.fill(dx, dy + 47.0, dw, 1.0, border_c);
-        ui.stroke_rounded(dx, dy, dw, dh, 20.0, 1.4, border_c);
-        ui.stroke_rounded(
-            dx + 2.0,
-            dy + 2.0,
-            dw - 4.0,
-            dh - 4.0,
-            18.0,
-            1.0,
-            color::with_alpha(theme.accent, 0.22 * fa),
-        );
-
-        // Top Header Bar with Active Control System Mode Badge
-        ui.rounded(dx + 14.0, dy + 9.0, 30.0, 30.0, 9.0, card_sel);
-        ui.border(dx + 14.0, dy + 9.0, 30.0, 30.0, 9.0, accent);
+        // Brand in the sidebar, page title in the page card
+        ui.rounded(dx + 12.0, dy + 10.0, 30.0, 30.0, 9.0, card_sel);
+        ui.border(dx + 12.0, dy + 10.0, 30.0, 30.0, 9.0, accent);
         ui.centered_fit(
             Face::SemiBold,
             17.0,
-            [dx + 14.0, dy + 9.0, 30.0, 30.0],
+            [dx + 12.0, dy + 10.0, 30.0, 30.0],
             accent_hi,
             "N",
         );
-        ui.text(
-            Face::SemiBold,
-            13.5,
-            dx + 52.0,
-            dy + 8.0,
-            text_c,
-            "LumiNyx Client",
-        );
+        ui.text(Face::SemiBold, 12.5, dx + 48.0, dy + 17.0, text_c, "LumiNyx");
+        let page_name = ["Home", "Controls", "Aiming", "Buttons", "Advanced", "Mods"]
+            [self.hub_tab.min(5) as usize];
+        ui.text(Face::SemiBold, 13.5, csx + 14.0, dy + 8.0, text_c, page_name);
         ui.text(
             Face::Regular,
             9.6,
-            dx + 52.0,
+            csx + 14.0,
             dy + 25.0,
             muted_c,
-            "Controls, mods & feedback",
+            "LumiNyx Client",
         );
 
         // Active Control System Pill Badge in Header
@@ -2972,7 +2969,7 @@ impl TouchUi {
         };
         let badge_w = 104.0;
         let badge_r = [dx + dw - 188.0, dy + 11.0, badge_w, 26.0];
-        if badge_r[0] > dx + 220.0 {
+        if badge_r[0] > csx + 150.0 {
             ui.rounded(
                 badge_r[0], badge_r[1], badge_r[2], badge_r[3], 8.0, card_sel,
             );

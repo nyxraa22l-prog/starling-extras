@@ -605,14 +605,19 @@ impl Loading {
         } else {
             ((w - card_w) / 2.0, ((h - card_h) / 2.0).max(8.0))
         };
-        let card = if pond.is_some() {
-            color::with_alpha(color::BG, 0.88)
-        } else {
-            color::BG
-        };
-        ui.rounded(x, y, card_w, card_h, 14.0, card);
-        ui.border(x, y, card_w, card_h, 14.0, color::BORDER);
-        ui.text(Face::Semibold, 18.0, x + pad, y + pad, color::TEXT, title);
+        if pond.is_some() {
+            ui.rounded(
+                x,
+                y,
+                card_w,
+                card_h,
+                14.0,
+                color::with_alpha(color::BG, 0.88),
+            );
+        }
+        ui.glass_card(x, y, card_w, card_h);
+        ui.logo_badge(x + pad, y + pad - 2.0, 28.0);
+        ui.text(Face::Semibold, 18.0, x + pad + 38.0, y + pad, color::TEXT, title);
         let mut ty = y + pad + 26.0 + 12.0;
         for line in &lines {
             ui.text(Face::Regular, 14.0, x + pad, ty, color::MUTED, line);
@@ -631,15 +636,7 @@ impl Loading {
         }
         if let Some(done) = bar {
             ty += 6.0;
-            ui.rounded(x + pad, ty, inner, 8.0, 4.0, color::RAISED);
-            ui.rounded(
-                x + pad,
-                ty,
-                inner * done.clamp(0.0, 1.0),
-                8.0,
-                4.0,
-                color::ACCENT,
-            );
+            ui.gradient_bar(x + pad, ty, inner, 8.0, done);
             ty += 16.0;
         }
         if let Some(note) = &note {
@@ -671,6 +668,9 @@ impl Loading {
                     (color::RAISED, color::TEXT)
                 };
                 ui.rounded(rect[0], rect[1], rect[2], rect[3], 10.0, fill);
+                if i != 0 {
+                    ui.border(rect[0], rect[1], rect[2], rect[3], 10.0, color::GLASS_EDGE);
+                }
                 ui.text_centered(
                     Face::Semibold,
                     15.0,
