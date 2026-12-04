@@ -139,6 +139,7 @@ impl Default for TouchUi {
 pub enum InGameMenuAction {
     Close,
     OpenControlEditor,
+    OpenModsPage,
     SetControlStyle(crate::android_controls::ControlStyle),
     SelectPreset(String),
     CopyPreset {
@@ -2358,7 +2359,7 @@ impl TouchUi {
 
             // Left Sidebar Category Tabs (Recommended, Controls, Aiming, Buttons, Advanced)
             let tab_start_y = dy + 54.0;
-            for ti in 0..5u8 {
+            for ti in 0..6u8 {
                 let ty = tab_start_y + ti as f32 * 39.0;
                 if inside([dx + 10.0, ty, side_w - 16.0, 35.0]) {
                     if self.hub_tab != ti {
@@ -2695,6 +2696,27 @@ impl TouchUi {
                     return Some(InGameMenuAction::ToggleInventoryControls);
                 }
             }
+            5 => {
+                // Tab 5: Mods (quick buttons and the feature cards open the mod pages)
+                let by = body_y + 76.0;
+                let bw = (cw - 8.0) * 0.5;
+                if inside([cx, by, bw, 30.0]) {
+                    self.floating_menu = false;
+                    return Some(InGameMenuAction::OpenControlEditor);
+                }
+                if inside([cx + bw + 8.0, by, bw, 30.0]) {
+                    self.floating_menu = false;
+                    return Some(InGameMenuAction::OpenModsPage);
+                }
+                let gw = (cw - 16.0) / 3.0;
+                for i in 0..6usize {
+                    let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+                    if inside([cx + col * (gw + 8.0), by + 58.0 + row * 72.0, gw, 64.0]) {
+                        self.floating_menu = false;
+                        return Some(InGameMenuAction::OpenModsPage);
+                    }
+                }
+            }
             _ => {
                 // Tab 3: Advanced & Quick Actions
                 let row_h = 46.0;
@@ -2965,12 +2987,13 @@ impl TouchUi {
         ui.centered_fit(Face::SemiBold, 11.0, done_r, text_c, "Done");
 
         // Left Sidebar Navigation Tabs (Recommended, Controls, Aiming, Buttons, Advanced)
-        let tabs: [(Icon, &str); 5] = [
-            (Icon::HorizonLogo, "Recommended"),
+        let tabs: [(Icon, &str); 6] = [
+            (Icon::HorizonLogo, "Home"),
             (Icon::Gamepad, "Controls"),
             (Icon::Crosshair, "Aiming"),
             (Icon::MicrosoftGrid, "Buttons"),
             (Icon::Flask, "Advanced"),
+            (Icon::Settings, "Mods"),
         ];
         let tab_start_y = dy + 54.0;
         let ind_prev_y = tab_start_y + self.hub_prev_tab as f32 * 39.0;
@@ -3011,6 +3034,7 @@ impl TouchUi {
             1 => 430.0,
             2 => 470.0,
             3 => 350.0,
+            5 => 300.0,
             _ => 340.0,
         };
         let max_scroll = (content_height - body_h).max(0.0);
@@ -3829,6 +3853,82 @@ impl TouchUi {
                     Some(settings.inventory_controls),
                     None,
                 );
+            }
+            5 => {
+                // Tab 5: Mods (welcome card, quick buttons and the feature cards)
+                ui.rounded(cx, body_y, cw, 68.0, 11.0, card_sel);
+                ui.border(cx, body_y, cw, 68.0, 11.0, accent);
+                ui.text(
+                    Face::SemiBold,
+                    11.5,
+                    cx + 14.0,
+                    body_y + 8.0,
+                    text_c,
+                    "Welcome to LumiNyx Client",
+                );
+                ui.text(
+                    Face::Regular,
+                    9.2,
+                    cx + 14.0,
+                    body_y + 28.0,
+                    muted_c,
+                    "Touch controls and HUD mods in one place.",
+                );
+                ui.text(
+                    Face::Regular,
+                    9.2,
+                    cx + 14.0,
+                    body_y + 43.0,
+                    muted_c,
+                    "Tap a card to open that mod's page.",
+                );
+                let by = body_y + 76.0;
+                let bw = (cw - 8.0) * 0.5;
+                for (bi, lbl) in ["Edit controls", "Open mod menu"].into_iter().enumerate() {
+                    let bx = cx + bi as f32 * (bw + 8.0);
+                    ui.rounded(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { card_bg });
+                    ui.border(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { border_c });
+                    ui.centered_fit(
+                        Face::SemiBold,
+                        10.4,
+                        [bx, by, bw, 30.0],
+                        if bi == 1 { accent_fg } else { text_c },
+                        lbl,
+                    );
+                }
+                ui.text(Face::SemiBold, 10.2, cx, by + 40.0, muted_c, "MOD FEATURES");
+                let gw = (cw - 16.0) / 3.0;
+                let names = [
+                    "Keystrokes",
+                    "Low health",
+                    "FPS",
+                    "Memory",
+                    "Coordinates",
+                    "Crosshair",
+                ];
+                for (i, name) in names.into_iter().enumerate() {
+                    let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+                    let gx = cx + col * (gw + 8.0);
+                    let gy = by + 58.0 + row * 72.0;
+                    ui.rounded(gx, gy, gw, 64.0, 11.0, card_bg);
+                    ui.border(gx, gy, gw, 64.0, 11.0, border_c);
+                    ui.rounded(gx + gw * 0.5 - 10.0, gy + 8.0, 20.0, 20.0, 6.0, card_sel);
+                    ui.border(gx + gw * 0.5 - 10.0, gy + 8.0, 20.0, 20.0, 6.0, accent);
+                    ui.centered_fit(
+                        Face::SemiBold,
+                        9.6,
+                        [gx + 2.0, gy + 32.0, gw - 4.0, 14.0],
+                        text_c,
+                        name,
+                    );
+                    ui.centered_fit(
+                        Face::Regular,
+                        8.8,
+                        [gx + 2.0, gy + 46.0, gw - 4.0, 13.0],
+                        accent_hi,
+                        "Open",
+                    );
+                }
             }
             _ => {
                 // Tab 3: Advanced & Quick Actions

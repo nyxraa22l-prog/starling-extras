@@ -1259,6 +1259,12 @@ impl Game<'_> {
             }
             match menu_act {
                 InGameMenuAction::Close => {}
+                InGameMenuAction::OpenModsPage => {
+                    self.open_options_at(
+                        false,
+                        horizon_client::options_ui::Page::StarlingExtraClient,
+                    );
+                }
                 InGameMenuAction::OpenControlEditor => {
                     self.mobile.controls.open_editor();
                     self.android_sync_pointer();
