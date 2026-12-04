@@ -337,11 +337,16 @@ jobs:
             done
           fi
 
+      - name: Rename APK
+        shell: bash
+        run: |
+          for f in target/android/starling-*.apk; do mv "$f" "target/android/LumiNyx-Client-${f#target/android/starling-}"; done
+
       - name: Upload Android APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: LumiNyx-Client-${{ inputs.build_type == 'Public Builds' && 'public' || 'dev' }}-${{ inputs.abi == 'All In One arch' && 'all-arch' || inputs.abi == '32 + 64 arm' && 'arm32-arm64' || inputs.abi }}-apk
-          path: target/android/starling-*.apk
+          path: target/android/LumiNyx-Client-*.apk
           if-no-files-found: error
           retention-days: ${{ inputs.build_type == 'Public Builds' && 30 || 14 }}
 
