@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 pub(super) const ID: &str = "nyxclient";
 pub(super) const KEY: &str = "menu";
 pub(super) const DEFAULT_KEY: &str = "key.keyboard.n";
-const VERSION: &str = "1.7.4";
+const VERSION: &str = "1.8.0";
 
 const PAGES: [&str; 6] = ["Home", "Tempur", "HUD", "Tampilan", "Media", "Pengaturan"];
 const PG_HOME: u8 = 0;
@@ -275,6 +275,30 @@ fn opts() -> Opts {
         }
     }
     OPTS.get()
+}
+
+thread_local! {
+    static CFG_SEEN: Cell<Option<(Instant, Option<std::time::SystemTime>)>> = const { Cell::new(None) };
+}
+
+/// About once a second, re-reads the settings when the file was changed from outside
+/// (the hub's Mods tab writes the same files).
+fn reload_cfg() {
+    let now = Instant::now();
+    let seen = CFG_SEEN.get();
+    if seen.is_some_and(|(t, _)| now.duration_since(t).as_millis() < 1000) {
+        return;
+    }
+    let stamp = std::fs::metadata(cfg_path()).and_then(|m| m.modified()).ok();
+    if let Some((_, old)) = seen {
+        if old != stamp {
+            if let Some(saved) = load_opts() {
+                OPTS.set(saved);
+            }
+        }
+    }
+    CFG_SEEN.set(Some((now, stamp)));
+    extra::reload_if_changed();
 }
 
 /// Changes the settings and keeps them for the next time the game starts.
@@ -923,14 +947,8 @@ fn track(key: &str, pressed: bool) {
 /// Asks for the menu. It opens on a coming frame, once the game is back in the world (a
 /// command is typed in the chat, which is not the world yet).
 pub(super) fn open(game: &mut Game<'_>) {
-    if active() {
-        return;
-    }
-    if game.player.is_none() || game.title.is_some() {
-        say(game, "Masuk ke dunia dulu, lalu buka menunya.");
-        return;
-    }
-    WANT.set(240);
+    // The old menu is gone: the switches live in the LumiNyx hub, tab Mods.
+    say(game, "Menu lama dimatikan. Buka menu LumiNyx lalu tab Mods.");
 }
 
 fn try_open(game: &mut Game<'_>) {
@@ -998,6 +1016,7 @@ fn lost(game: &mut Game<'_>) -> bool {
 /// Every frame: the FPS and play time counters tick, the menu opens when asked, and goes when
 /// another screen took over (death, disconnect).
 pub(super) fn frame(game: &mut Game<'_>, elapsed: std::time::Duration) {
+    reload_cfg();
     if game.native_window() {
         let dt = elapsed.as_secs_f32();
         lyr_tick(dt);

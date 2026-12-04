@@ -140,6 +140,7 @@ pub enum InGameMenuAction {
     Close,
     OpenControlEditor,
     OpenModsPage,
+    ToggleMod(usize),
     SetControlStyle(crate::android_controls::ControlStyle),
     SelectPreset(String),
     CopyPreset {
@@ -2697,23 +2698,17 @@ impl TouchUi {
                 }
             }
             5 => {
-                // Tab 5: Mods (quick buttons and the feature cards open the mod pages)
+                // Tab 5: Mods (the cards switch the HUD features)
                 let by = body_y + 76.0;
-                let bw = (cw - 8.0) * 0.5;
-                if inside([cx, by, bw, 30.0]) {
+                if inside([cx, by, cw, 30.0]) {
                     self.floating_menu = false;
                     return Some(InGameMenuAction::OpenControlEditor);
                 }
-                if inside([cx + bw + 8.0, by, bw, 30.0]) {
-                    self.floating_menu = false;
-                    return Some(InGameMenuAction::OpenModsPage);
-                }
                 let gw = (cw - 16.0) / 3.0;
-                for i in 0..6usize {
+                for i in 0..crate::android_mod_cfg::FEATURES.len() {
                     let (col, row) = ((i % 3) as f32, (i / 3) as f32);
                     if inside([cx + col * (gw + 8.0), by + 58.0 + row * 72.0, gw, 64.0]) {
-                        self.floating_menu = false;
-                        return Some(InGameMenuAction::OpenModsPage);
+                        return Some(InGameMenuAction::ToggleMod(i));
                     }
                 }
             }
@@ -3031,7 +3026,7 @@ impl TouchUi {
             1 => 430.0,
             2 => 470.0,
             3 => 350.0,
-            5 => 300.0,
+            5 => 390.0,
             _ => 340.0,
         };
         let max_scroll = (content_height - body_h).max(0.0);
@@ -3880,50 +3875,27 @@ impl TouchUi {
                     "Tap a card to open that mod's page.",
                 );
                 let by = body_y + 76.0;
-                let bw = (cw - 8.0) * 0.5;
-                for (bi, lbl) in ["Edit controls", "Open mod menu"].into_iter().enumerate() {
-                    let bx = cx + bi as f32 * (bw + 8.0);
-                    ui.rounded(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { card_bg });
-                    ui.border(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { border_c });
-                    ui.centered_fit(
-                        Face::SemiBold,
-                        10.4,
-                        [bx, by, bw, 30.0],
-                        if bi == 1 { accent_fg } else { text_c },
-                        lbl,
-                    );
-                }
+                ui.rounded(cx, by, cw, 30.0, 10.0, card_bg);
+                ui.border(cx, by, cw, 30.0, 10.0, border_c);
+                ui.centered_fit(Face::SemiBold, 10.4, [cx, by, cw, 30.0], text_c, "Edit controls");
                 ui.text(Face::SemiBold, 10.2, cx, by + 40.0, muted_c, "MOD FEATURES");
                 let gw = (cw - 16.0) / 3.0;
-                let names = [
-                    "Keystrokes",
-                    "Low health",
-                    "FPS",
-                    "Memory",
-                    "Coordinates",
-                    "Crosshair",
-                ];
-                for (i, name) in names.into_iter().enumerate() {
+                for (i, (name, _, _)) in crate::android_mod_cfg::FEATURES.into_iter().enumerate() {
+                    let on = crate::android_mod_cfg::is_on(i);
                     let (col, row) = ((i % 3) as f32, (i / 3) as f32);
                     let gx = cx + col * (gw + 8.0);
                     let gy = by + 58.0 + row * 72.0;
-                    ui.rounded(gx, gy, gw, 64.0, 11.0, card_bg);
-                    ui.border(gx, gy, gw, 64.0, 11.0, border_c);
-                    ui.rounded(gx + gw * 0.5 - 10.0, gy + 8.0, 20.0, 20.0, 6.0, card_sel);
+                    ui.rounded(gx, gy, gw, 64.0, 11.0, if on { card_sel } else { card_bg });
+                    ui.border(gx, gy, gw, 64.0, 11.0, if on { accent } else { border_c });
+                    ui.rounded(gx + gw * 0.5 - 10.0, gy + 8.0, 20.0, 20.0, 6.0, if on { accent } else { card_sel });
                     ui.border(gx + gw * 0.5 - 10.0, gy + 8.0, 20.0, 20.0, 6.0, accent);
-                    ui.centered_fit(
-                        Face::SemiBold,
-                        9.6,
-                        [gx + 2.0, gy + 32.0, gw - 4.0, 14.0],
-                        text_c,
-                        name,
-                    );
+                    ui.centered_fit(Face::SemiBold, 9.6, [gx + 2.0, gy + 32.0, gw - 4.0, 14.0], text_c, name);
                     ui.centered_fit(
                         Face::Regular,
                         8.8,
                         [gx + 2.0, gy + 46.0, gw - 4.0, 13.0],
-                        accent_hi,
-                        "Open",
+                        if on { accent_hi } else { muted_c },
+                        if on { "Enabled" } else { "Disabled" },
                     );
                 }
             }

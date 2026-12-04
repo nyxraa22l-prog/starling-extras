@@ -1,6 +1,6 @@
 [mod]
 id = "nyxclient"
-version = "1.7.4"
+version = "1.8.0"
 priority = 100
 
 # Pinned to the game being built (NyxRecorder hooks the renderer's private

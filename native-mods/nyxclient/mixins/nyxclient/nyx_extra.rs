@@ -115,21 +115,42 @@ fn path() -> std::path::PathBuf {
     horizon_client::logging::player_dir().join("nyxextra.cfg")
 }
 
+fn load_file() {
+    if let Ok(text) = std::fs::read_to_string(path()) {
+        let mut f = DEFAULTS;
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else { continue };
+            if let (Some(n), Ok(v)) = (KEYS.iter().position(|k| *k == key.trim()), value.trim().parse::<u8>()) {
+                put_value(&mut f, n, v);
+            }
+        }
+        FLAGS.set(f);
+    }
+}
+
 pub(super) fn flags() -> Flags {
     if !LOADED.get() {
         LOADED.set(true);
-        if let Ok(text) = std::fs::read_to_string(path()) {
-            let mut f = DEFAULTS;
-            for line in text.lines() {
-                let Some((key, value)) = line.split_once('=') else { continue };
-                if let (Some(n), Ok(v)) = (KEYS.iter().position(|k| *k == key.trim()), value.trim().parse::<u8>()) {
-                    put_value(&mut f, n, v);
-                }
-            }
-            FLAGS.set(f);
-        }
+        load_file();
     }
     FLAGS.get()
+}
+
+thread_local! {
+    static STAMP: Cell<Option<std::time::SystemTime>> = const { Cell::new(None) };
+}
+
+/// Re-reads the file when it changed on disk (called about once a second).
+pub(super) fn reload_if_changed() {
+    let stamp = std::fs::metadata(path()).and_then(|m| m.modified()).ok();
+    if STAMP.get() != stamp {
+        let first = STAMP.get().is_none();
+        STAMP.set(stamp);
+        if !first {
+            LOADED.set(true);
+            load_file();
+        }
+    }
 }
 
 fn save(f: Flags) {
