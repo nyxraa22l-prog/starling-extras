@@ -2602,13 +2602,39 @@ impl LauncherThemeConfig {
 
 static ACTIVE_THEME: std::sync::Mutex<Option<ResolvedTheme>> = std::sync::Mutex::new(None);
 
-pub fn active_theme() -> ResolvedTheme {
-    if let Ok(guard) = ACTIVE_THEME.lock()
-        && let Some(theme) = *guard
-    {
-        return theme;
+/// LumiNyx "luminous glass": translucent surfaces with a cyan to violet accent.
+pub fn luminyx_theme() -> ResolvedTheme {
+    ResolvedTheme {
+        is_light: false,
+        is_gradient: false,
+        gradient_direction: GradientDirection::DiagonalDown,
+        use_three_stops: true,
+        gradient_mid_pos: 0.50,
+        bg_solid: color::hex(0x0A0F1F, 200),
+        gradient_start: color::hex(0x0A0F1F, 255),
+        gradient_mid: color::hex(0x101A33, 255),
+        gradient_end: color::hex(0x120B2A, 255),
+        sidebar_bg: color::hex(0xFFFFFF, 14),
+        header_bg: color::hex(0x22D3EE, 16),
+        surface: color::hex(0xFFFFFF, 20),
+        surface_dim: color::hex(0x000000, 80),
+        surface_bright: color::hex(0xFFFFFF, 34),
+        surface_selected: color::hex(0x22D3EE, 56),
+        border: color::hex(0xA5F3FC, 100),
+        border_strong: color::hex(0xA5F3FC, 175),
+        accent: color::hex(0x22D3EE, 255),
+        accent_soft: color::hex(0x22D3EE, 56),
+        on_accent: color::hex(0x04222B, 255),
+        accent_text: color::hex(0x04222B, 255),
+        text_primary: color::hex(0xF0F9FF, 255),
+        text_muted: color::hex(0x94A3B8, 255),
+        success: color::hex(0x4ADE80, 255),
+        danger: color::hex(0xF87171, 255),
     }
-    ResolvedTheme::default()
+}
+
+pub fn active_theme() -> ResolvedTheme {
+    luminyx_theme()
 }
 
 pub fn set_active_theme(theme: ResolvedTheme) {

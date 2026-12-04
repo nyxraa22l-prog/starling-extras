@@ -30,6 +30,7 @@ pub struct TouchUi {
     pub floating_menu: bool,
     pub floating_drag: Option<(u64, [f32; 2], bool)>,
     pub hub_tab: u8,
+    pub hub_prev_tab: u8,
     pub hub_scroll: f32,
     pub hub_max_scroll: Cell<f32>,
     pub hub_scroll_drag: Option<(u64, f32, f32, bool)>,
@@ -91,6 +92,7 @@ impl Default for TouchUi {
             floating_menu: false,
             floating_drag: None,
             hub_tab: 0,
+            hub_prev_tab: 0,
             hub_scroll: 0.0,
             hub_max_scroll: Cell::new(0.0),
             hub_scroll_drag: None,
@@ -1772,7 +1774,7 @@ impl TouchUi {
         let next_open = if (cur_open - open_target).abs() < 0.005 {
             open_target
         } else {
-            (cur_open + (open_target - cur_open) * (dt * 14.0).clamp(0.15, 1.0)).clamp(0.0, 1.0)
+            (cur_open + (open_target - cur_open) * (dt * 11.0).clamp(0.12, 1.0)).clamp(0.0, 1.0)
         };
         self.open_anim.set(next_open);
 
@@ -1780,7 +1782,7 @@ impl TouchUi {
         let next_tab = if cur_tab >= 0.995 {
             1.0
         } else {
-            (cur_tab + (1.0 - cur_tab) * (dt * 16.0).clamp(0.18, 1.0)).clamp(0.0, 1.0)
+            (cur_tab + (1.0 - cur_tab) * (dt * 11.0).clamp(0.14, 1.0)).clamp(0.0, 1.0)
         };
         self.tab_anim.set(next_tab);
         (next_open, next_tab)
@@ -2360,6 +2362,7 @@ impl TouchUi {
                 let ty = tab_start_y + ti as f32 * 39.0;
                 if inside([dx + 10.0, ty, side_w - 16.0, 35.0]) {
                     if self.hub_tab != ti {
+                        self.hub_prev_tab = self.hub_tab;
                         self.hub_tab = ti;
                         self.hub_scroll = 0.0;
                         self.tab_anim.set(0.0);
@@ -2776,17 +2779,18 @@ impl TouchUi {
         let tab_ease = 1.0 - (1.0 - tab_t).powi(3);
 
         let theme = crate::android_control_theme::active_theme();
-        let surface_bg = theme.bg_solid;
-        let sidebar_bg = theme.sidebar_bg;
-        let card_bg = theme.surface;
-        let card_sel = theme.surface_selected;
-        let border_c = theme.border;
-        let accent = theme.accent;
-        let accent_hi = theme.accent;
+        let fa = open_ease;
+        let surface_bg = color::with_alpha(theme.bg_solid, fa);
+        let sidebar_bg = color::with_alpha(theme.sidebar_bg, fa);
+        let card_bg = color::with_alpha(theme.surface, fa);
+        let card_sel = color::with_alpha(theme.surface_selected, fa);
+        let border_c = color::with_alpha(theme.border, fa);
+        let accent = color::with_alpha(theme.accent, fa);
+        let accent_hi = color::with_alpha(color::hex(0xA78BFA, 255), fa);
         let accent_fg = theme.accent_text;
-        let text_c = theme.text_primary;
-        let muted_c = theme.text_muted;
-        let danger_c = theme.danger;
+        let text_c = color::with_alpha(theme.text_primary, fa);
+        let muted_c = color::with_alpha(theme.text_muted, fa);
+        let danger_c = color::with_alpha(theme.danger, fa);
 
         let bubble_alpha = if self.floating_menu {
             1.0
@@ -2879,14 +2883,21 @@ impl TouchUi {
         }
 
         // Backdrop scrim & Modal Shell with expressive entrance slide
-        let scrim_a = (185.0 * open_ease.clamp(0.35, 1.0)).round() as u8;
-        ui.fill(0.0, 0.0, w, h, rgba(6, 5, 14, scrim_a));
+        let scrim_a = (110.0 * open_ease.clamp(0.0, 1.0)).round() as u8;
+        ui.fill(0.0, 0.0, w, h, rgba(5, 10, 24, scrim_a));
         let (dw, dh, dx, dy_base, side_w, cx, cw, body_top_base, body_h) = hub_metrics(w, h);
         let slide_y = (1.0 - open_ease) * 18.0;
         let dy = dy_base + slide_y;
         let body_top = body_top_base + slide_y;
 
-        ui.rounded(dx + 2.0, dy + 6.0, dw, dh, 20.0, rgba(0, 0, 0, 170));
+        ui.rounded(
+            dx - 2.0,
+            dy - 2.0,
+            dw + 4.0,
+            dh + 4.0,
+            22.0,
+            color::with_alpha(theme.accent, 0.07 * fa),
+        );
         ui.rounded(dx, dy, dw, dh, 20.0, surface_bg);
 
         // Left Sidebar Background & Vertical Divider
@@ -2894,20 +2905,25 @@ impl TouchUi {
         ui.fill(dx + side_w, dy + 48.0, 1.0, dh - 48.0, border_c);
         ui.fill(dx, dy + 47.0, dw, 1.0, border_c);
         ui.stroke_rounded(dx, dy, dw, dh, 20.0, 1.4, border_c);
+        ui.stroke_rounded(
+            dx + 2.0,
+            dy + 2.0,
+            dw - 4.0,
+            dh - 4.0,
+            18.0,
+            1.0,
+            color::with_alpha(theme.accent, 0.22 * fa),
+        );
 
         // Top Header Bar with Active Control System Mode Badge
         ui.rounded(dx + 14.0, dy + 9.0, 30.0, 30.0, 9.0, card_sel);
         ui.border(dx + 14.0, dy + 9.0, 30.0, 30.0, 9.0, accent);
-        ui.icon(
-            if settings.control_style == ControlStyle::Mcpe {
-                Icon::HorizonLogo
-            } else {
-                Icon::Settings
-            },
-            dx + 20.0,
-            dy + 15.0,
-            18.0,
+        ui.centered_fit(
+            Face::SemiBold,
+            17.0,
+            [dx + 14.0, dy + 9.0, 30.0, 30.0],
             accent_hi,
+            "N",
         );
         ui.text(
             Face::SemiBold,
@@ -2915,7 +2931,7 @@ impl TouchUi {
             dx + 52.0,
             dy + 8.0,
             text_c,
-            "Horizon Control Hub",
+            "LumiNyx Client",
         );
         ui.text(
             Face::Regular,
@@ -2923,7 +2939,7 @@ impl TouchUi {
             dx + 52.0,
             dy + 25.0,
             muted_c,
-            "Configure touch controls, virtual mouse & feedback",
+            "Controls, mods & feedback",
         );
 
         // Active Control System Pill Badge in Header
@@ -2957,14 +2973,25 @@ impl TouchUi {
             (Icon::Flask, "Advanced"),
         ];
         let tab_start_y = dy + 54.0;
+        let ind_prev_y = tab_start_y + self.hub_prev_tab as f32 * 39.0;
+        let ind_cur_y = tab_start_y + self.hub_tab as f32 * 39.0;
+        let ind_y = ind_prev_y + (ind_cur_y - ind_prev_y) * tab_ease;
+        let ind_r = [dx + 10.0, ind_y, side_w - 18.0, 34.0];
+        ui.rounded(
+            ind_r[0] - 1.5,
+            ind_r[1] - 1.5,
+            ind_r[2] + 3.0,
+            ind_r[3] + 3.0,
+            11.5,
+            color::with_alpha(theme.accent, 0.16 * fa),
+        );
+        ui.rounded(ind_r[0], ind_r[1], ind_r[2], ind_r[3], 10.0, card_sel);
+        ui.border(ind_r[0], ind_r[1], ind_r[2], ind_r[3], 10.0, accent);
+        ui.rounded(ind_r[0] - 4.0, ind_r[1] + 7.0, 3.0, 20.0, 1.5, accent_hi);
         for (ti, (ic, lbl)) in tabs.into_iter().enumerate() {
             let ty = tab_start_y + ti as f32 * 39.0;
             let active = self.hub_tab == ti as u8;
             let tr = [dx + 10.0, ty, side_w - 18.0, 34.0];
-            if active {
-                ui.rounded(tr[0], tr[1], tr[2], tr[3], 10.0, accent);
-                ui.rounded(tr[0] - 4.0, tr[1] + 7.0, 3.0, 20.0, 1.5, accent_hi);
-            }
             let fg = if active { text_c } else { muted_c };
             ui.icon(ic, tr[0] + 9.0, tr[1] + 9.0, 15.0, fg);
             ui.text(
