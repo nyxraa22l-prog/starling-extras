@@ -1635,11 +1635,11 @@ fn mix_argb(a: u32, b: u32, t: f32) -> u32 {
 
 /// A four-point sparkle made of thin rows and columns (no rotation needed).
 fn draw_sparkle(ui: &mut crate::android_control_theme::Ui<'_>, cx: f32, cy: f32, r: f32, col: u32) {
-    let n = 7;
+    let n: i32 = 7;
     let t = r / n as f32;
     for k in -(n - 1)..n {
         let d = (k.abs() as f32 + 0.5) * t;
-        let half = r * (1.0 - d / r).max(0.0).powi(2);
+        let half = r * (1.0_f32 - d / r).max(0.0).powi(2);
         if half > 0.2 {
             ui.fill(cx - half, cy + k as f32 * t - t * 0.5, half * 2.0, t, col);
             ui.fill(cx + k as f32 * t - t * 0.5, cy - half, t, half * 2.0, col);
