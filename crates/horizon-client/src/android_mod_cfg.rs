@@ -88,3 +88,9 @@ pub fn toggle(i: usize) {
     }
     CACHE.with_borrow_mut(|c| c.at = None);
 }
+
+/// Asks the mod for something (`edit` opens the HUD editor): the mod reads and removes the file.
+pub fn command(name: &str) {
+    let p = crate::logging::player_dir().join("nyxcmd.txt");
+    let _ = std::fs::write(p, format!("{name}\n"));
+}

@@ -141,6 +141,7 @@ pub enum InGameMenuAction {
     OpenControlEditor,
     OpenModsPage,
     ToggleMod(usize),
+    EditHud,
     SetControlStyle(crate::android_controls::ControlStyle),
     SelectPreset(String),
     CopyPreset {
@@ -1139,23 +1140,38 @@ impl TouchUi {
     }
 }
 fn button(b: &mut HudBatch, a: &HudAtlas, label: &str, x: f32, y: f32, w: f32) {
-    if !crate::android_controls::theme_button(
-        b,
-        a,
-        "button",
-        [x, y, w, 20.0],
-        false,
-        u32::MAX,
-        true,
-    ) {
-        b.fill(a, x, y, w, 20.0, rgba(16, 18, 24, 180));
-    }
-    let text_x = if label == "..." {
-        x + (w - HudBatch::text_width(a, label)) * 0.5
+    use crate::android_control_theme::{Face, Ui, color};
+    let batch_scale = b.scale;
+    let mut ui = Ui::new(a, b, (0.0, 0.0));
+    let k = batch_scale / ui.density;
+    let (ux, uy, uw, uh) = (x * k, y * k, w * k, 20.0 * k);
+    let radius = uh * 0.5;
+    ui.rounded(ux, uy, uw, uh, radius, color::hex(0x0F2236, 190));
+    ui.border(ux, uy, uw, uh, radius, color::hex(0x67E8F9, 200));
+    if label == "..." {
+        let cy = uy + uh * 0.5;
+        let step = (uh * 0.26).max(3.0);
+        for i in -1..=1 {
+            let d = (uh * 0.12).max(1.5);
+            ui.rounded(
+                ux + uw * 0.5 + i as f32 * step - d,
+                cy - d,
+                d * 2.0,
+                d * 2.0,
+                d,
+                color::hex(0x67E8F9, 255),
+            );
+        }
     } else {
-        x + 4.0
-    };
-    b.text(a, label, text_x, y + 6.0, rgba(245, 245, 245, 255), true);
+        ui.centered_fit(
+            Face::SemiBold,
+            (uh * 0.5).clamp(7.0, 11.0),
+            [ux, uy, uw, uh],
+            color::hex(0xE6F4FF, 255),
+            label,
+        );
+    }
+    ui.finish();
 }
 
 /// Whether a physical left click takes part in the pad's utility buttons
@@ -1716,8 +1732,16 @@ pub fn draw_goy_hud(
         } else {
             p.stroke_color
         };
-        let fill_c = color::with_alpha(raw_fill, alpha);
-        let stroke_c = color::with_alpha(raw_stroke, alpha);
+        let _ = (raw_fill, raw_stroke);
+        let lit = held || toggled;
+        let fill_c = color::with_alpha(
+            if lit { 0x2A6F86_u32 } else { 0x0F2236_u32 } | 0xFF00_0000,
+            (alpha * if lit { 0.85 } else { 0.62 }).clamp(0.0, 1.0),
+        );
+        let stroke_c = color::with_alpha(
+            if lit { 0xA78BFA_u32 } else { 0x67E8F9_u32 } | 0xFF00_0000,
+            alpha,
+        );
         let shadow_c = color::with_alpha(p.shadow_color, alpha);
         ui.goy_box(
             rx,
@@ -1735,7 +1759,19 @@ pub fn draw_goy_hud(
             shadow_c,
         );
         let fg_col = color::with_alpha(text_c, (alpha.max(0.75) * hud_scale).clamp(0.0, 1.0));
-        draw_button_icon_and_label(&mut ui, [rx, ry, rw, rh], p.icon_id, &label, fg_col);
+        if label.is_empty() && control_icon_from_id(p.icon_id).is_none() {
+            // A plain button gets the LumiNyx logo instead of an empty square.
+            let sz = (rw.min(rh) * 0.56).clamp(12.0, 28.0);
+            ui.icon(
+                crate::android_control_theme::Icon::HorizonLogo,
+                rx + (rw - sz) * 0.5,
+                ry + (rh - sz) * 0.5,
+                sz,
+                color::with_alpha(0xFF67E8F9, alpha.max(0.75)),
+            );
+        } else {
+            draw_button_icon_and_label(&mut ui, [rx, ry, rw, rh], p.icon_id, &label, fg_col);
+        }
     }
 
     ui.finish();
@@ -2700,9 +2736,14 @@ impl TouchUi {
             5 => {
                 // Tab 5: Mods (the cards switch the HUD features)
                 let by = body_y + 76.0;
-                if inside([cx, by, cw, 30.0]) {
+                let bw = (cw - 8.0) * 0.5;
+                if inside([cx, by, bw, 30.0]) {
                     self.floating_menu = false;
                     return Some(InGameMenuAction::OpenControlEditor);
+                }
+                if inside([cx + bw + 8.0, by, bw, 30.0]) {
+                    self.floating_menu = false;
+                    return Some(InGameMenuAction::EditHud);
                 }
                 let gw = (cw - 16.0) / 3.0;
                 for i in 0..crate::android_mod_cfg::FEATURES.len() {
@@ -3875,9 +3916,19 @@ impl TouchUi {
                     "Tap a card to open that mod's page.",
                 );
                 let by = body_y + 76.0;
-                ui.rounded(cx, by, cw, 30.0, 10.0, card_bg);
-                ui.border(cx, by, cw, 30.0, 10.0, border_c);
-                ui.centered_fit(Face::SemiBold, 10.4, [cx, by, cw, 30.0], text_c, "Edit controls");
+                let bw = (cw - 8.0) * 0.5;
+                for (bi, lbl) in ["Edit controls", "Edit HUD"].into_iter().enumerate() {
+                    let bx = cx + bi as f32 * (bw + 8.0);
+                    ui.rounded(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { card_bg });
+                    ui.border(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { border_c });
+                    ui.centered_fit(
+                        Face::SemiBold,
+                        10.4,
+                        [bx, by, bw, 30.0],
+                        if bi == 1 { accent_fg } else { text_c },
+                        lbl,
+                    );
+                }
                 ui.text(Face::SemiBold, 10.2, cx, by + 40.0, muted_c, "MOD FEATURES");
                 let gw = (cw - 16.0) / 3.0;
                 for (i, (name, _, _)) in crate::android_mod_cfg::FEATURES.into_iter().enumerate() {

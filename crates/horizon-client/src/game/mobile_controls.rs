@@ -1265,6 +1265,9 @@ impl Game<'_> {
                         horizon_client::options_ui::Page::StarlingExtraClient,
                     );
                 }
+                InGameMenuAction::EditHud => {
+                    horizon_client::android_mod_cfg::command("edit");
+                }
                 InGameMenuAction::ToggleMod(i) => {
                     horizon_client::android_mod_cfg::toggle(i);
                 }

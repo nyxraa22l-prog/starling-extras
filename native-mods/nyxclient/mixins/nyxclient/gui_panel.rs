@@ -236,6 +236,9 @@ thread_local! {
     static MENU: Cell<Option<Menu>> = const { Cell::new(None) };
     /// Frames left to open the menu: a command or key asks, the next frame in the world opens.
     static WANT: Cell<u32> = const { Cell::new(0) };
+    /// The coming menu opens straight in the HUD editor (asked by the hub's Edit HUD button).
+    static WANT_EDIT: Cell<bool> = const { Cell::new(false) };
+    static CMD_AT: Cell<Option<Instant>> = const { Cell::new(None) };
     static OPTS: Cell<Opts> = const { Cell::new(DEFAULT_OPTS) };
     static LOADED: Cell<bool> = const { Cell::new(false) };
     /// The HUD editor (drag the boxes) is up, and which box is being dragged with its grab offset.
@@ -283,6 +286,21 @@ thread_local! {
 
 /// About once a second, re-reads the settings when the file was changed from outside
 /// (the hub's Mods tab writes the same files).
+fn poll_cmd() {
+    let now = Instant::now();
+    if CMD_AT.get().is_some_and(|t| now.duration_since(t).as_millis() < 250) {
+        return;
+    }
+    CMD_AT.set(Some(now));
+    let path = horizon_client::logging::player_dir().join("nyxcmd.txt");
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let _ = std::fs::remove_file(&path);
+    if text.trim() == "edit" && !active() {
+        WANT_EDIT.set(true);
+        WANT.set(240);
+    }
+}
+
 fn reload_cfg() {
     let now = Instant::now();
     let seen = CFG_SEEN.get();
@@ -969,8 +987,13 @@ fn try_open(game: &mut Game<'_>) {
         CLOSE_AT.set(None);
         SCROLL.set(0);
         MENU.set(Some(Menu { page: 0, back: true }));
+        if WANT_EDIT.take() {
+            EDIT.set(true);
+            DRAG.set(None);
+        }
     } else if left == 1 {
         WANT.set(0);
+        WANT_EDIT.set(false);
         say(game, "Menu gagal dibuka: tutup chat atau inventori, lalu coba lagi.");
     } else {
         WANT.set(left - 1);
@@ -1016,6 +1039,7 @@ fn lost(game: &mut Game<'_>) -> bool {
 /// Every frame: the FPS and play time counters tick, the menu opens when asked, and goes when
 /// another screen took over (death, disconnect).
 pub(super) fn frame(game: &mut Game<'_>, elapsed: std::time::Duration) {
+    poll_cmd();
     reload_cfg();
     if game.native_window() {
         let dt = elapsed.as_secs_f32();
@@ -1142,24 +1166,9 @@ pub(super) fn listed(mods: &mut Vec<super::native_hooks::NativeMod>) {
 }
 
 /// The mod's page in Options > Mods: one button that opens the menu.
-pub(super) fn settings(mod_id: &str, buttons: &mut Vec<String>) {
-    if mod_id == ID {
-        buttons.push("Buka menu LumiNyx Client".into());
-    }
-}
+pub(super) fn settings(_mod_id: &str, _buttons: &mut Vec<String>) {}
 
-pub(super) fn click(game: &mut Game<'_>, mod_id: &str, button: usize) {
-    if mod_id != ID || button != 0 || !game.native_on(ID) || active() {
-        return;
-    }
-    let back = game.options_to_game;
-    game.options_to_game = true;
-    game.capture(false);
-    OPEN_AT.set(Some(Instant::now()));
-    CLOSE_AT.set(None);
-    SCROLL.set(0);
-    MENU.set(Some(Menu { page: 0, back }));
-}
+pub(super) fn click(_game: &mut Game<'_>, _mod_id: &str, _button: usize) {}
 
 /// Button `index` of tab 0 (NyxRecorder) or tab 1 (NyxReplay).
 fn press(game: &mut Game<'_>, tab: u8, index: usize) {
@@ -2793,6 +2802,7 @@ pub(super) fn options_key(game: &mut Game<'_>, key: winit::keyboard::KeyCode) ->
             EDIT.set(false);
             DRAG.set(None);
             save_opts(opts());
+            close(game);
         } else {
             begin_close(game);
         }
@@ -3244,6 +3254,7 @@ fn edit_mouse(game: &mut Game<'_>, pressed: bool) {
         DRAG.set(None);
         save_opts(opts());
         say(game, "Posisi HUD disimpan.");
+        close(game);
     } else if in_rect(cur, bar[1]) {
         let mut o = opts();
         o.at = [[-1.0, -1.0]; NB];
