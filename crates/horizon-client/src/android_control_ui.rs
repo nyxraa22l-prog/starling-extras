@@ -1623,6 +1623,96 @@ fn draw_input_picker_modal(
     }
 }
 
+/// Linear mix of two 0xAARRGGBB colors.
+fn mix_argb(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let ch = |shift: u32| {
+        let (x, y) = (((a >> shift) & 0xFF) as f32, ((b >> shift) & 0xFF) as f32);
+        ((x + (y - x) * t).round() as u32) & 0xFF
+    };
+    (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// A four-point sparkle made of thin rows and columns (no rotation needed).
+fn draw_sparkle(ui: &mut crate::android_control_theme::Ui<'_>, cx: f32, cy: f32, r: f32, col: u32) {
+    let n = 7;
+    let t = r / n as f32;
+    for k in -(n - 1)..n {
+        let d = (k.abs() as f32 + 0.5) * t;
+        let half = r * (1.0 - d / r).max(0.0).powi(2);
+        if half > 0.2 {
+            ui.fill(cx - half, cy + k as f32 * t - t * 0.5, half * 2.0, t, col);
+            ui.fill(cx + k as f32 * t - t * 0.5, cy - half, t, half * 2.0, col);
+        }
+    }
+}
+
+/// Small vector glyph for a Mods card, drawn inside the square `[x, y, s, s]`.
+fn draw_mod_glyph(ui: &mut crate::android_control_theme::Ui<'_>, i: usize, x: f32, y: f32, s: f32, c: u32) {
+    let u = s / 20.0;
+    match i {
+        0 => {
+            ui.stroke_rounded(x + 1.0 * u, y + 4.0 * u, 18.0 * u, 12.0 * u, 3.0 * u, 1.4 * u, c);
+            for k in 0..3 {
+                ui.fill(x + (4.0 + k as f32 * 4.6) * u, y + 7.0 * u, 3.0 * u, 2.0 * u, c);
+            }
+            ui.fill(x + 5.0 * u, y + 11.5 * u, 10.0 * u, 2.0 * u, c);
+        }
+        1 => {
+            for k in 0..9 {
+                ui.fill(x + 4.0 * u, y + (2.0 + k as f32 * 1.6) * u, (1.5 + k as f32 * 1.2) * u, 1.6 * u, c);
+            }
+            ui.fill(x + 10.0 * u, y + 13.0 * u, 2.4 * u, 5.0 * u, c);
+        }
+        2 => {
+            ui.fill(x + 3.0 * u, y + 11.0 * u, 3.5 * u, 7.0 * u, c);
+            ui.fill(x + 8.2 * u, y + 7.0 * u, 3.5 * u, 11.0 * u, c);
+            ui.fill(x + 13.5 * u, y + 2.0 * u, 3.5 * u, 16.0 * u, c);
+        }
+        3 => {
+            ui.stroke_rounded(x + 4.0 * u, y + 4.0 * u, 12.0 * u, 12.0 * u, 2.0 * u, 1.4 * u, c);
+            ui.fill(x + 8.0 * u, y + 8.0 * u, 4.0 * u, 4.0 * u, c);
+            for k in 0..2 {
+                let o = (6.5 + k as f32 * 5.0) * u;
+                ui.fill(x + 1.0 * u, y + o, 3.0 * u, 1.5 * u, c);
+                ui.fill(x + 16.0 * u, y + o, 3.0 * u, 1.5 * u, c);
+                ui.fill(x + o, y + 1.0 * u, 1.5 * u, 3.0 * u, c);
+                ui.fill(x + o, y + 16.0 * u, 1.5 * u, 3.0 * u, c);
+            }
+        }
+        4 => {
+            ui.stroke_rounded(x + 4.0 * u, y + 1.5 * u, 12.0 * u, 12.0 * u, 6.0 * u, 1.6 * u, c);
+            ui.rounded(x + 8.6 * u, y + 6.0 * u, 3.0 * u, 3.0 * u, 1.5 * u, c);
+            ui.fill(x + 9.0 * u, y + 13.0 * u, 2.2 * u, 5.5 * u, c);
+        }
+        5 => {
+            ui.stroke_rounded(x + 4.0 * u, y + 4.0 * u, 12.0 * u, 12.0 * u, 6.0 * u, 1.4 * u, c);
+            ui.fill(x + 9.2 * u, y + 0.5 * u, 1.6 * u, 5.0 * u, c);
+            ui.fill(x + 9.2 * u, y + 14.5 * u, 1.6 * u, 5.0 * u, c);
+            ui.fill(x + 0.5 * u, y + 9.2 * u, 5.0 * u, 1.6 * u, c);
+            ui.fill(x + 14.5 * u, y + 9.2 * u, 5.0 * u, 1.6 * u, c);
+        }
+        6 => {
+            ui.rounded(x + 2.0 * u, y + 3.0 * u, 8.0 * u, 8.0 * u, 4.0 * u, c);
+            ui.rounded(x + 10.0 * u, y + 3.0 * u, 8.0 * u, 8.0 * u, 4.0 * u, c);
+            for k in 0..7 {
+                ui.fill(x + (3.0 + k as f32) * u, y + (9.0 + k as f32 * 1.3) * u, (14.0 - 2.0 * k as f32) * u, 1.4 * u, c);
+            }
+        }
+        7 => {
+            ui.rounded(x + 3.5 * u, y + 2.0 * u, 13.0 * u, 9.0 * u, 2.0 * u, c);
+            for k in 0..6 {
+                ui.fill(x + (3.5 + k as f32 * 1.1) * u, y + (10.0 + k as f32 * 1.4) * u, (13.0 - 2.2 * k as f32) * u, 1.5 * u, c);
+            }
+        }
+        _ => {
+            ui.fill(x + 8.0 * u, y + 1.5 * u, 4.0 * u, 6.0 * u, c);
+            ui.fill(x + 6.5 * u, y + 1.0 * u, 7.0 * u, 1.6 * u, c);
+            ui.rounded(x + 3.5 * u, y + 7.0 * u, 13.0 * u, 11.5 * u, 5.0 * u, c);
+        }
+    }
+}
+
 /// Renders the live GoyControl HUD (Analog Joystick + Static Buttons) in-game and in menus
 /// using the exact same `Ui::mobile` TrueType & rounded-shape pipeline as `draw_hud_editor`.
 pub fn draw_goy_hud(
@@ -1734,6 +1824,7 @@ pub fn draw_goy_hud(
         };
         let _ = (raw_fill, raw_stroke);
         let lit = held || toggled;
+        let alpha = alpha.max(0.8);
         let fill_c = color::with_alpha(
             if lit { 0x2A6F86_u32 } else { 0x0F2236_u32 } | 0xFF00_0000,
             (alpha * if lit { 0.85 } else { 0.62 }).clamp(0.0, 1.0),
@@ -2858,7 +2949,7 @@ impl TouchUi {
 
         if bubble_alpha > 0.001 {
             let gui_unit = ui.batch.scale / ui.density;
-            let (bx, by, bw, bh) = if settings.control_style == ControlStyle::Mcpe {
+            let (bx0, by0, bw0, bh0) = if settings.control_style == ControlStyle::Mcpe {
                 (
                     3.0 * gui_unit,
                     (3.0 + self.utility_offset_y) * gui_unit,
@@ -2874,65 +2965,71 @@ impl TouchUi {
                     bh,
                 )
             };
-            if settings.control_style == ControlStyle::Mcpe {
-                ui.fill(
-                    bx,
-                    by,
-                    bw,
-                    bh,
-                    color::with_alpha(rgba(16, 18, 24, 180), bubble_alpha),
-                );
-                ui.icon(
-                    Icon::HorizonLogo,
-                    bx + bw * 0.25,
-                    by + bh * 0.1,
-                    bh * 0.8,
-                    color::with_alpha(text_c, bubble_alpha),
-                );
-            } else {
-                ui.rounded(
-                    bx + 1.5,
-                    by + 3.0,
-                    bw,
-                    bh,
-                    14.0,
-                    color::with_alpha(rgba(0, 0, 0, 135), bubble_alpha),
-                );
-                ui.rounded(
-                    bx,
-                    by,
-                    bw,
-                    bh,
-                    14.0,
-                    color::with_alpha(
-                        if self.floating_menu { accent } else { card_bg },
-                        bubble_alpha,
-                    ),
-                );
+            // Fixed colors (not tied to the hub's open animation, which is 0 while closed).
+            let va = 0.6 + 0.4 * bubble_alpha;
+            let open = open_ease.clamp(0.0, 1.0);
+            let pressed = self.floating_drag.is_some();
+            let squeeze = if pressed { 0.93 } else { 1.0 };
+            let (bw, bh) = (bw0 * squeeze, bh0 * squeeze);
+            let (bx, by) = (bx0 + (bw0 - bw) * 0.5, by0 + (bh0 - bh) * 0.5);
+            let radius = bh * 0.5;
+            let secs = {
+                static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+                START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+            };
+            let pulse = 0.5 + 0.5 * (secs * 2.2).sin();
+            if !self.floating_menu {
+                let g = bh * (0.10 + 0.08 * pulse);
                 ui.stroke_rounded(
-                    bx,
-                    by,
-                    bw,
-                    bh,
-                    14.0,
-                    1.6,
-                    color::with_alpha(accent, bubble_alpha),
-                );
-                ui.icon(
-                    Icon::MenuEquals,
-                    bx + (bw - 22.0) * 0.5,
-                    by + (bh - 22.0) * 0.5,
-                    22.0,
-                    color::with_alpha(
-                        if self.floating_menu {
-                            accent_fg
-                        } else {
-                            accent_hi
-                        },
-                        bubble_alpha,
-                    ),
+                    bx - g,
+                    by - g,
+                    bw + g * 2.0,
+                    bh + g * 2.0,
+                    radius + g,
+                    1.2,
+                    color::with_alpha(0x6067E8F9, va * (0.55 + 0.45 * pulse)),
                 );
             }
+            ui.rounded(
+                bx + 1.0,
+                by + 2.0,
+                bw,
+                bh,
+                radius,
+                color::with_alpha(0x66000000, va),
+            );
+            ui.rounded(
+                bx,
+                by,
+                bw,
+                bh,
+                radius,
+                color::with_alpha(mix_argb(0xD00F2236, 0xEC2A6F86, open), va),
+            );
+            ui.stroke_rounded(
+                bx,
+                by,
+                bw,
+                bh,
+                radius,
+                1.6,
+                color::with_alpha(mix_argb(0xFF67E8F9, 0xFFA78BFA, open), va),
+            );
+            let star_r = bh.min(bw) * (0.30 + 0.03 * pulse);
+            draw_sparkle(
+                &mut ui,
+                bx + bw * 0.5,
+                by + bh * 0.5,
+                star_r,
+                color::with_alpha(mix_argb(0xFF67E8F9, 0xFFE6F4FF, open), va),
+            );
+            draw_sparkle(
+                &mut ui,
+                bx + bw * 0.5,
+                by + bh * 0.5,
+                star_r * 0.55,
+                color::with_alpha(0xFFA78BFA, va),
+            );
         }
 
         if !self.floating_menu {
@@ -3938,8 +4035,7 @@ impl TouchUi {
                     let gy = by + 58.0 + row * 72.0;
                     ui.rounded(gx, gy, gw, 64.0, 11.0, if on { card_sel } else { card_bg });
                     ui.border(gx, gy, gw, 64.0, 11.0, if on { accent } else { border_c });
-                    ui.rounded(gx + gw * 0.5 - 10.0, gy + 8.0, 20.0, 20.0, 6.0, if on { accent } else { card_sel });
-                    ui.border(gx + gw * 0.5 - 10.0, gy + 8.0, 20.0, 20.0, 6.0, accent);
+                    draw_mod_glyph(&mut ui, i, gx + gw * 0.5 - 10.0, gy + 7.0, 20.0, if on { accent } else { muted_c });
                     ui.centered_fit(Face::SemiBold, 9.6, [gx + 2.0, gy + 32.0, gw - 4.0, 14.0], text_c, name);
                     ui.centered_fit(
                         Face::Regular,

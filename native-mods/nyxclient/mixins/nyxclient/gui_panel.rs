@@ -12,7 +12,6 @@
 // The lyrics pill sits at the top center until it is dragged; notices start below it while it is up.
 // Crosshair, FPS and coordinates are drawn by the HUD hook (`hud`).
 use super::Game;
-use super::nyxreplay as replay;
 use super::nyxextra as extra;
 use horizon_client::extras::Corner;
 use horizon_client::hud::HudBatch;
@@ -24,7 +23,7 @@ use std::time::{Duration, Instant};
 pub(super) const ID: &str = "nyxclient";
 pub(super) const KEY: &str = "menu";
 pub(super) const DEFAULT_KEY: &str = "key.keyboard.n";
-const VERSION: &str = "1.8.0";
+const VERSION: &str = "1.9.0";
 
 const PAGES: [&str; 6] = ["Home", "Tempur", "HUD", "Tampilan", "Media", "Pengaturan"];
 const PG_HOME: u8 = 0;
@@ -1151,17 +1150,11 @@ pub(super) fn command(game: &mut Game<'_>, command: &str, ran: &mut bool) {
 }
 
 pub(super) fn listed(mods: &mut Vec<super::native_hooks::NativeMod>) {
-    use horizon_client_render::nyxrecorder as rec;
-    let mut keys: Vec<[String; 3]> = vec![[rec::KEY.into(), "Rekam layar mulai/berhenti".into(), rec::DEFAULT_KEY.into()]];
-    for &(name, label, key) in super::nyxreplay_glue::KEYS.iter() {
-        keys.push([name.into(), label.into(), key.into()]);
-    }
-    keys.push([KEY.into(), "Buka menu".into(), DEFAULT_KEY.into()]);
     mods.push(super::native_hooks::NativeMod {
         id: ID.into(),
         title: format!("LumiNyx Client v{VERSION}"),
-        description: "Rekam layar, replay kamera, crosshair, FPS, memori, koordinat, Keystrokes, CPS dan lirik (.lrc), dengan menu sentuh LumiNyx Client (tombol N). TikTok @nyxraa.a".into(),
-        keys,
+        description: "Crosshair, FPS, memori, koordinat, Keystrokes, CPS, armor dan efek di layar. Diatur dari menu LumiNyx, tab Mods. TikTok @nyxraa.a".into(),
+        keys: Vec::new(),
     });
 }
 
@@ -1170,29 +1163,15 @@ pub(super) fn settings(_mod_id: &str, _buttons: &mut Vec<String>) {}
 
 pub(super) fn click(_game: &mut Game<'_>, _mod_id: &str, _button: usize) {}
 
-/// Button `index` of tab 0 (NyxRecorder) or tab 1 (NyxReplay).
-fn press(game: &mut Game<'_>, tab: u8, index: usize) {
-    use horizon_client_render::nyxrecorder as rec;
-    if tab == 0 {
-        if game.native_on(rec::ID) {
-            let message = rec::click(index);
-            toast("Recorder", &message);
-        } else {
-            say(game, "NyxRecorder sedang mati di Options > Mods.");
-        }
-    } else {
-        super::nyxreplay_glue::click(game, replay::ID, index);
-    }
+/// The recorder and the replay were taken out of the mod: these stay as empty stubs.
+fn press(_game: &mut Game<'_>, _tab: u8, _index: usize) {}
+
+fn labels(_tab: u8) -> Vec<String> {
+    vec![String::new(); 12]
 }
 
-fn labels(tab: u8) -> Vec<String> {
-    use horizon_client_render::nyxrecorder as rec;
-    if tab == 0 { rec::buttons() } else { replay::state().buttons() }
-}
-
-fn status(tab: u8) -> String {
-    use horizon_client_render::nyxrecorder as rec;
-    if tab == 0 { rec::status() } else { replay::state().status() }
+fn status(_tab: u8) -> String {
+    String::new()
 }
 
 fn onoff(on: bool) -> &'static str {
