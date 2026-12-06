@@ -1,27 +1,22 @@
-//! Bridge between the hub's Mods tab and the LumiNyx mod: the mod keeps its switches in two
-//! key=value files in the player folder, and the mod re-reads them about once a second.
-use std::{cell::RefCell, path::PathBuf, time::{Duration, Instant}};
+//! LumiNyx HUD switches: the hub's Mods tab flips them and the in-game HUD reads them.
+//! They live in `lumihud.cfg` (key=value lines) in the player folder.
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
-/// One switch card: label, file (0 = nyxclient.cfg, 1 = nyxextra.cfg) and key.
-pub const FEATURES: [(&str, u8, &str); 9] = [
-    ("Keystrokes", 0, "keys"),
-    ("CPS", 0, "cps"),
-    ("FPS", 0, "fps"),
-    ("Memory", 0, "mem"),
-    ("Coordinates", 0, "coords"),
-    ("Crosshair", 0, "cross"),
-    ("Low health", 0, "warn"),
-    ("Armor", 1, "armor"),
-    ("Effects", 1, "effects"),
+/// Card label and file key, in the order the HUD asks for them.
+pub const FEATURES: [(&str, &str); 5] = [
+    ("FPS", "fps"),
+    ("CPS", "cps"),
+    ("Keystrokes", "keys"),
+    ("Coordinates", "coords"),
+    ("Effects", "effects"),
 ];
 
-/// Values the mod uses when the key is not in the file yet.
-fn default_on(file: u8, key: &str) -> bool {
-    matches!((file, key), (0, "fps") | (1, "armor") | (1, "effects"))
-}
-
-fn path(file: u8) -> PathBuf {
-    crate::logging::player_dir().join(if file == 0 { "nyxclient.cfg" } else { "nyxextra.cfg" })
+fn path() -> PathBuf {
+    crate::logging::player_dir().join("lumihud.cfg")
 }
 
 struct Cache {
@@ -41,29 +36,33 @@ fn read_key(text: &str, key: &str) -> Option<bool> {
 }
 
 fn refresh(c: &mut Cache) {
-    let texts = [std::fs::read_to_string(path(0)).unwrap_or_default(), std::fs::read_to_string(path(1)).unwrap_or_default()];
-    for (i, (_, file, key)) in FEATURES.iter().enumerate() {
-        c.on[i] = read_key(&texts[usize::from(*file)], key).unwrap_or_else(|| default_on(*file, key));
+    let text = std::fs::read_to_string(path()).unwrap_or_default();
+    for (i, (_, key)) in FEATURES.iter().enumerate() {
+        c.on[i] = read_key(&text, key).unwrap_or(false);
     }
     c.at = Some(Instant::now());
 }
 
-/// Whether switch `i` is on (re-read from the files at most every half second).
+/// Whether switch `i` is on (re-read from the file at most every half second).
 pub fn is_on(i: usize) -> bool {
     CACHE.with_borrow_mut(|c| {
-        if c.at.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+        if c.at
+            .is_none_or(|t| t.elapsed() > Duration::from_millis(500))
+        {
             refresh(c);
         }
         c.on.get(i).copied().unwrap_or(false)
     })
 }
 
-/// Flips switch `i` in its file and keeps every other line as it was.
+/// Flips switch `i` and keeps every other line of the file as it was.
 pub fn toggle(i: usize) {
-    let Some((_, file, key)) = FEATURES.get(i).copied() else { return };
-    let p = path(file);
+    let Some((_, key)) = FEATURES.get(i).copied() else {
+        return;
+    };
+    let p = path();
     let text = std::fs::read_to_string(&p).unwrap_or_default();
-    let next = !read_key(&text, key).unwrap_or_else(|| default_on(file, key));
+    let next = !read_key(&text, key).unwrap_or(false);
     let line = format!("{key}={}", u8::from(next));
     let mut found = false;
     let mut out: Vec<String> = text
@@ -89,8 +88,5 @@ pub fn toggle(i: usize) {
     CACHE.with_borrow_mut(|c| c.at = None);
 }
 
-/// Asks the mod for something (`edit` opens the HUD editor): the mod reads and removes the file.
-pub fn command(name: &str) {
-    let p = crate::logging::player_dir().join("nyxcmd.txt");
-    let _ = std::fs::write(p, format!("{name}\n"));
-}
+/// Kept for the old "edit HUD" button; the HUD editor is not part of the client yet.
+pub fn command(_name: &str) {}

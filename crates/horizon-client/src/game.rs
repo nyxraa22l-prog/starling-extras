@@ -198,6 +198,7 @@ mod lightning;
 mod llamas;
 mod locator_bar;
 mod loom;
+mod lumi_hud;
 mod mace;
 mod machine_entities;
 mod machines;

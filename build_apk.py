@@ -83,7 +83,6 @@ BUILTIN_NATIVE_MODS = (
     "connected_textures",
     "armorhud",
     "jade",
-    "nyxclient",
     "appleskin",
     "visuality_horizon",
     "punchy",

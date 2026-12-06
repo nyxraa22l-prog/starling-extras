@@ -39,7 +39,6 @@ pub const ANDROID_BUNDLED: [&str; 20] = [
     "connected_textures",
     "armorhud",
     "jade",
-    "nyxclient",
     "appleskin",
     "visuality_horizon",
     "punchy",
@@ -169,8 +168,6 @@ impl ModList {
                 disabled.insert((*id).to_owned());
             }
         }
-        // LumiNyx Client is the app itself: always on.
-        disabled.remove("nyxclient");
         let mut keys: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         for (k, v) in text.lines().filter_map(|l| l.split_once(':')) {
             // Mod ids have no dots; a key's name may.
@@ -230,7 +227,7 @@ impl ModList {
     /// line says `false` when off, so that the launcher's next build leaves
     /// it out, and `true` when on again.
     pub fn toggle(&mut self, i: usize) {
-        let Some(m) = self.installed.get(i).filter(|m| !m.dev && m.id != "nyxclient") else {
+        let Some(m) = self.installed.get(i).filter(|m| !m.dev) else {
             return;
         };
         if m.native.is_some() {

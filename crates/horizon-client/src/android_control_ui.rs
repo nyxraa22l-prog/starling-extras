@@ -1648,6 +1648,7 @@ fn draw_sparkle(ui: &mut crate::android_control_theme::Ui<'_>, cx: f32, cy: f32,
 }
 
 /// Small vector glyph for a Mods card, drawn inside the square `[x, y, s, s]`.
+#[allow(dead_code)]
 fn draw_mod_glyph(ui: &mut crate::android_control_theme::Ui<'_>, i: usize, x: f32, y: f32, s: f32, c: u32) {
     let u = s / 20.0;
     match i {
@@ -1824,7 +1825,6 @@ pub fn draw_goy_hud(
         };
         let _ = (raw_fill, raw_stroke);
         let lit = held || toggled;
-        let alpha = alpha.max(0.8);
         let fill_c = color::with_alpha(
             if lit { 0x2A6F86_u32 } else { 0x0F2236_u32 } | 0xFF00_0000,
             (alpha * if lit { 0.85 } else { 0.62 }).clamp(0.0, 1.0),
@@ -1849,7 +1849,7 @@ pub fn draw_goy_hud(
             0.0,
             shadow_c,
         );
-        let fg_col = color::with_alpha(text_c, (alpha.max(0.75) * hud_scale).clamp(0.0, 1.0));
+        let fg_col = color::with_alpha(text_c, alpha.max(0.3));
         if label.is_empty() && control_icon_from_id(p.icon_id).is_none() {
             // A plain button gets the LumiNyx logo instead of an empty square.
             let sz = (rw.min(rh) * 0.56).clamp(12.0, 28.0);
@@ -1858,7 +1858,7 @@ pub fn draw_goy_hud(
                 rx + (rw - sz) * 0.5,
                 ry + (rh - sz) * 0.5,
                 sz,
-                color::with_alpha(0xFF67E8F9, alpha.max(0.75)),
+                color::with_alpha(0xFF67E8F9, alpha.max(0.3)),
             );
         } else {
             draw_button_icon_and_label(&mut ui, [rx, ry, rw, rh], p.icon_id, &label, fg_col);
@@ -2825,21 +2825,14 @@ impl TouchUi {
                 }
             }
             5 => {
-                // Tab 5: Mods (the cards switch the HUD features)
+                // Tab 5: Mods (empty for now, only the control editor button)
                 let by = body_y + 76.0;
-                let bw = (cw - 8.0) * 0.5;
-                if inside([cx, by, bw, 30.0]) {
+                if inside([cx, by, cw, 30.0]) {
                     self.floating_menu = false;
                     return Some(InGameMenuAction::OpenControlEditor);
                 }
-                if inside([cx + bw + 8.0, by, bw, 30.0]) {
-                    self.floating_menu = false;
-                    return Some(InGameMenuAction::EditHud);
-                }
-                let gw = (cw - 16.0) / 3.0;
                 for i in 0..crate::android_mod_cfg::FEATURES.len() {
-                    let (col, row) = ((i % 3) as f32, (i / 3) as f32);
-                    if inside([cx + col * (gw + 8.0), by + 58.0 + row * 72.0, gw, 64.0]) {
+                    if inside([cx, by + 38.0 + i as f32 * 38.0, cw, 34.0]) {
                         return Some(InGameMenuAction::ToggleMod(i));
                     }
                 }
@@ -4013,36 +4006,35 @@ impl TouchUi {
                     "Tap a card to open that mod's page.",
                 );
                 let by = body_y + 76.0;
-                let bw = (cw - 8.0) * 0.5;
-                for (bi, lbl) in ["Edit controls", "Edit HUD"].into_iter().enumerate() {
-                    let bx = cx + bi as f32 * (bw + 8.0);
-                    ui.rounded(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { card_bg });
-                    ui.border(bx, by, bw, 30.0, 10.0, if bi == 1 { accent } else { border_c });
-                    ui.centered_fit(
-                        Face::SemiBold,
-                        10.4,
-                        [bx, by, bw, 30.0],
-                        if bi == 1 { accent_fg } else { text_c },
-                        lbl,
-                    );
-                }
-                ui.text(Face::SemiBold, 10.2, cx, by + 40.0, muted_c, "MOD FEATURES");
-                let gw = (cw - 16.0) / 3.0;
-                for (i, (name, _, _)) in crate::android_mod_cfg::FEATURES.into_iter().enumerate() {
+                ui.rounded(cx, by, cw, 30.0, 10.0, card_bg);
+                ui.border(cx, by, cw, 30.0, 10.0, border_c);
+                ui.centered_fit(Face::SemiBold, 10.4, [cx, by, cw, 30.0], text_c, "Edit controls");
+                let glyphs = [2usize, 1, 0, 4, 8];
+                for (i, (name, _)) in crate::android_mod_cfg::FEATURES.iter().enumerate() {
+                    let ry = by + 38.0 + i as f32 * 38.0;
                     let on = crate::android_mod_cfg::is_on(i);
-                    let (col, row) = ((i % 3) as f32, (i / 3) as f32);
-                    let gx = cx + col * (gw + 8.0);
-                    let gy = by + 58.0 + row * 72.0;
-                    ui.rounded(gx, gy, gw, 64.0, 11.0, if on { card_sel } else { card_bg });
-                    ui.border(gx, gy, gw, 64.0, 11.0, if on { accent } else { border_c });
-                    draw_mod_glyph(&mut ui, i, gx + gw * 0.5 - 10.0, gy + 7.0, 20.0, if on { accent } else { muted_c });
-                    ui.centered_fit(Face::SemiBold, 9.6, [gx + 2.0, gy + 32.0, gw - 4.0, 14.0], text_c, name);
+                    ui.rounded(cx, ry, cw, 34.0, 10.0, if on { card_sel } else { card_bg });
+                    ui.border(cx, ry, cw, 34.0, 10.0, if on { accent } else { border_c });
+                    draw_mod_glyph(
+                        &mut ui,
+                        glyphs[i],
+                        cx + 12.0,
+                        ry + 7.0,
+                        20.0,
+                        if on { accent_hi } else { muted_c },
+                    );
+                    ui.text(Face::SemiBold, 10.6, cx + 42.0, ry + 10.0, text_c, name);
+                    let (label, tone) = if on {
+                        ("Enabled", accent_hi)
+                    } else {
+                        ("Disabled", muted_c)
+                    };
                     ui.centered_fit(
                         Face::Regular,
-                        8.8,
-                        [gx + 2.0, gy + 46.0, gw - 4.0, 13.0],
-                        if on { accent_hi } else { muted_c },
-                        if on { "Enabled" } else { "Disabled" },
+                        9.4,
+                        [cx + cw - 84.0, ry, 72.0, 34.0],
+                        tone,
+                        label,
                     );
                 }
             }
