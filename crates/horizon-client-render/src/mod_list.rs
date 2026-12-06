@@ -31,7 +31,7 @@ pub fn is_android_bundled(_id: &str) -> bool {
 }
 
 #[cfg(target_os = "android")]
-pub const ANDROID_BUNDLED: [&str; 20] = [
+pub const ANDROID_BUNDLED: [&str; 19] = [
     "zoom",
     "recipes",
     "smartf3",
