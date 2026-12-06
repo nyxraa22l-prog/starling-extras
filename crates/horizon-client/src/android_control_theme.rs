@@ -833,6 +833,7 @@ impl<'a> Ui<'a> {
     }
 
     pub fn fit_text(&self, face: Face, size: f32, text: &str, width: f32) -> String {
+        let text = &*crate::android_mod_cfg::tr(text);
         if text.is_empty() || width <= 0.0 {
             return String::new();
         }
@@ -1337,6 +1338,7 @@ impl<'a> Ui<'a> {
     // ---- text ----
     /// The advance of `text` in dp.
     pub fn measure(&self, face: Face, size: f32, text: &str) -> f32 {
+        let text = &*crate::android_mod_cfg::tr(text);
         let px = (size * self.density * 4.0).round() / 4.0;
         with_cache(self.atlas, |c| {
             let font = c.fonts.face(face);
@@ -1367,6 +1369,7 @@ impl<'a> Ui<'a> {
         color: u32,
         text: &str,
     ) -> f32 {
+        let text = &*crate::android_mod_cfg::tr(text);
         let px = (size * self.density * 4.0).round() / 4.0;
         let real = color >> 24 != 0;
         let (x0, y0) = (self.px_x(x), self.px_y(y));

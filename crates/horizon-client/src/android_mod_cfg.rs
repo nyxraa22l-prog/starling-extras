@@ -1,19 +1,29 @@
-//! LumiNyx HUD switches: the hub's Mods tab flips them and the in-game HUD reads them.
-//! They live in `lumihud.cfg` (key=value lines) in the player folder.
+//! LumiNyx HUD settings: the hub's Mods tab changes them and the in-game HUD reads them.
+//! They live in `lumihud.cfg` (key=value lines) in the player folder:
+//! `fps=1` switches a box on, `fps.x=8` and `fps.y=-4` move it, `lang=id` picks Indonesian.
 use std::{
-    cell::RefCell,
+    borrow::Cow,
+    cell::{Cell, RefCell},
     path::PathBuf,
+    sync::atomic::{AtomicU8, Ordering},
     time::{Duration, Instant},
 };
 
 /// Card label and file key, in the order the HUD asks for them.
-pub const FEATURES: [(&str, &str); 5] = [
+pub const FEATURES: [(&str, &str); 10] = [
     ("FPS", "fps"),
     ("CPS", "cps"),
     ("Keystrokes", "keys"),
     ("Coordinates", "coords"),
     ("Effects", "effects"),
+    ("Ping", "ping"),
+    ("Clock", "clock"),
+    ("Memory", "mem"),
+    ("Items", "items"),
+    ("Speed", "speed"),
 ];
+
+const N: usize = FEATURES.len();
 
 fn path() -> PathBuf {
     crate::logging::player_dir().join("lumihud.cfg")
@@ -21,49 +31,63 @@ fn path() -> PathBuf {
 
 struct Cache {
     at: Option<Instant>,
-    on: [bool; FEATURES.len()],
+    on: [bool; N],
+    off: [(i32, i32); N],
 }
 
 thread_local! {
-    static CACHE: RefCell<Cache> = const { RefCell::new(Cache { at: None, on: [false; FEATURES.len()] }) };
+    static CACHE: RefCell<Cache> = const { RefCell::new(Cache { at: None, on: [false; N], off: [(0, 0); N] }) };
+    static SELECTED: Cell<Option<usize>> = const { Cell::new(None) };
+    static STEP: Cell<usize> = const { Cell::new(1) };
 }
 
-fn read_key(text: &str, key: &str) -> Option<bool> {
+/// Language: 0 not read yet, 1 English, 2 Indonesian.
+static LANG: AtomicU8 = AtomicU8::new(0);
+
+fn read_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines().find_map(|line| {
         let (k, v) = line.split_once('=')?;
-        (k.trim() == key).then(|| v.trim() != "0")
+        (k.trim() == key).then_some(v.trim())
     })
 }
 
 fn refresh(c: &mut Cache) {
     let text = std::fs::read_to_string(path()).unwrap_or_default();
     for (i, (_, key)) in FEATURES.iter().enumerate() {
-        c.on[i] = read_key(&text, key).unwrap_or(false);
+        c.on[i] = read_value(&text, key).is_some_and(|v| v != "0");
+        let x = read_value(&text, &format!("{key}.x")).and_then(|v| v.parse().ok());
+        let y = read_value(&text, &format!("{key}.y")).and_then(|v| v.parse().ok());
+        c.off[i] = (x.unwrap_or(0), y.unwrap_or(0));
     }
     c.at = Some(Instant::now());
 }
 
-/// Whether switch `i` is on (re-read from the file at most every half second).
-pub fn is_on(i: usize) -> bool {
+fn with_fresh<R>(f: impl FnOnce(&Cache) -> R) -> R {
     CACHE.with_borrow_mut(|c| {
         if c.at
             .is_none_or(|t| t.elapsed() > Duration::from_millis(500))
         {
             refresh(c);
         }
-        c.on.get(i).copied().unwrap_or(false)
+        f(c)
     })
 }
 
-/// Flips switch `i` and keeps every other line of the file as it was.
-pub fn toggle(i: usize) {
-    let Some((_, key)) = FEATURES.get(i).copied() else {
-        return;
-    };
+/// Whether switch `i` is on (re-read from the file at most every half second).
+pub fn is_on(i: usize) -> bool {
+    with_fresh(|c| c.on.get(i).copied().unwrap_or(false))
+}
+
+/// How far box `i` was moved from its place, in GUI pixels.
+pub fn offset(i: usize) -> (i32, i32) {
+    with_fresh(|c| c.off.get(i).copied().unwrap_or((0, 0)))
+}
+
+/// Sets `key` to `value` and keeps every other line of the file as it was.
+fn write_key(key: &str, value: &str) {
     let p = path();
     let text = std::fs::read_to_string(&p).unwrap_or_default();
-    let next = !read_key(&text, key).unwrap_or(false);
-    let line = format!("{key}={}", u8::from(next));
+    let line = format!("{key}={value}");
     let mut found = false;
     let mut out: Vec<String> = text
         .lines()
@@ -88,5 +112,238 @@ pub fn toggle(i: usize) {
     CACHE.with_borrow_mut(|c| c.at = None);
 }
 
-/// Kept for the old "edit HUD" button; the HUD editor is not part of the client yet.
-pub fn command(_name: &str) {}
+/// Flips switch `i`.
+pub fn toggle(i: usize) {
+    let Some((_, key)) = FEATURES.get(i).copied() else {
+        return;
+    };
+    let next = !is_on(i);
+    write_key(key, if next { "1" } else { "0" });
+}
+
+/// Moves box `i` by `dx`, `dy` GUI pixels.
+pub fn nudge(i: usize, dx: i32, dy: i32) {
+    let Some((_, key)) = FEATURES.get(i).copied() else {
+        return;
+    };
+    let (x, y) = offset(i);
+    write_key(
+        &format!("{key}.x"),
+        &(x + dx).clamp(-2000, 2000).to_string(),
+    );
+    write_key(
+        &format!("{key}.y"),
+        &(y + dy).clamp(-2000, 2000).to_string(),
+    );
+}
+
+/// Puts box `i` back in its place.
+pub fn reset_pos(i: usize) {
+    let Some((_, key)) = FEATURES.get(i).copied() else {
+        return;
+    };
+    write_key(&format!("{key}.x"), "0");
+    write_key(&format!("{key}.y"), "0");
+}
+
+/// The feature whose position panel is open in the Mods tab.
+pub fn selected() -> Option<usize> {
+    SELECTED.with(Cell::get)
+}
+
+pub fn select(i: Option<usize>) {
+    SELECTED.with(|s| s.set(i));
+}
+
+const STEPS: [i32; 3] = [2, 6, 16];
+
+/// How far one arrow tap moves a box.
+pub fn step() -> i32 {
+    STEPS[STEP.with(Cell::get) % STEPS.len()]
+}
+
+pub fn next_step() {
+    STEP.with(|s| s.set((s.get() + 1) % STEPS.len()));
+}
+
+/// Whether the menus and the HUD are in Indonesian.
+pub fn is_indonesian() -> bool {
+    if LANG.load(Ordering::Relaxed) == 0 {
+        let text = std::fs::read_to_string(path()).unwrap_or_default();
+        let id = read_value(&text, "lang") == Some("id");
+        LANG.store(if id { 2 } else { 1 }, Ordering::Relaxed);
+    }
+    LANG.load(Ordering::Relaxed) == 2
+}
+
+/// Switches between English and Indonesian.
+pub fn toggle_language() {
+    let id = !is_indonesian();
+    LANG.store(if id { 2 } else { 1 }, Ordering::Relaxed);
+    write_key("lang", if id { "id" } else { "en" });
+}
+
+/// The Indonesian text for an English menu text, or the text itself.
+/// A label with a value (`Opacity|85%`) is translated before the bar.
+pub fn tr(text: &str) -> Cow<'_, str> {
+    if !is_indonesian() {
+        return Cow::Borrowed(text);
+    }
+    if let Some(id) = lookup(text) {
+        return Cow::Borrowed(id);
+    }
+    if let Some((label, value)) = text.split_once('|')
+        && let Some(id) = lookup(label)
+    {
+        return Cow::Owned(format!("{id}|{value}"));
+    }
+    Cow::Borrowed(text)
+}
+
+fn lookup(en: &str) -> Option<&'static str> {
+    Some(match en {
+        // Tabs and the hub.
+        "Home" => "Beranda",
+        "Controls" => "Kontrol",
+        "Aiming" => "Bidik",
+        "Buttons" => "Tombol",
+        "Advanced" => "Lanjutan",
+        "Mods" => "Mod",
+        "Back" => "Kembali",
+        "Cancel" => "Batal",
+        "Done" => "Selesai",
+        "Copy" => "Salin",
+        "Enabled" => "Aktif",
+        "Disabled" => "Nonaktif",
+        "Keys" => "Tombol",
+        "Inv" => "Tas",
+        "Chat" => "Obrolan",
+        "Reset" => "Atur ulang",
+        "Language" => "Bahasa",
+        "Language: English" => "Bahasa: Inggris",
+        "Language: Indonesian" => "Bahasa: Indonesia",
+        "Edit controls" => "Atur kontrol",
+        "Open Logs" => "Buka log",
+        "Force Kill" => "Paksa tutup",
+        "Welcome to LumiNyx Client" => "Selamat datang di LumiNyx Client",
+        // Home tab.
+        "CONTROL MODE" => "MODE KONTROL",
+        "Control Presets" => "Preset kontrol",
+        "Customize Controls" => "Atur kontrol",
+        "Switch Control System" => "Ganti sistem kontrol",
+        "Custom layout & keybinds" => "Tata letak & tombol sendiri",
+        "Vanilla touch controls" => "Kontrol sentuh bawaan",
+        "MCPE (Default)" => "MCPE (Bawaan)",
+        "MCPE Controls" => "Kontrol MCPE",
+        "GoyControl" => "GoyControl",
+        "GoyControl HUD" => "HUD GoyControl",
+        "Open layout editor" => "Buka editor tata letak",
+        "Open layout & property studio" => "Buka studio tata letak",
+        "Movement & Aim Mode" => "Mode gerak & bidik",
+        "Joystick + Crosshair" => "Joystick + Crosshair",
+        "Joystick + Tap to Interact" => "Joystick + ketuk untuk interaksi",
+        "D-Pad + Crosshair/Touch" => "D-Pad + Crosshair/Sentuh",
+        // Aiming tab.
+        "AIMING, VIRTUAL MOUSE & GYROSCOPE" => "BIDIK, MOUSE VIRTUAL & GIROSKOP",
+        "POINTER, CAMERA & AIM" => "KURSOR, KAMERA & BIDIK",
+        "FAST AIM, VIRTUAL MOUSE & CONTROLS" => "BIDIK CEPAT, MOUSE VIRTUAL & KONTROL",
+        "Gyroscope Aiming" => "Bidik giroskop",
+        "Gyroscope Sensitivity" => "Sensitivitas giroskop",
+        "Tilt device for fine camera and bow aiming" => "Miringkan HP untuk bidik kamera dan busur",
+        "Invert Y-Axis" => "Balik sumbu Y",
+        "Reverse vertical camera look direction" => "Balik arah lihat kamera vertikal",
+        "Touch Look Sensitivity" => "Sensitivitas sentuh",
+        "Split Touch (Aim & Look)" => "Sentuh terpisah (bidik & lihat)",
+        "Pointer Size" => "Ukuran kursor",
+        "Virtual Mouse Speed" => "Kecepatan mouse virtual",
+        "Virtual Mouse Button" => "Tombol mouse virtual",
+        "Use center crosshair instead of tap-anywhere interaction" => {
+            "Pakai crosshair tengah, bukan ketuk di mana saja"
+        }
+        "Windows 11 pointer; auto-shows when MCPE controls are hidden" => {
+            "Kursor Windows 11; muncul otomatis saat kontrol MCPE disembunyikan"
+        }
+        // Buttons tab.
+        "BUTTON SIZING, HANDEDNESS & BEHAVIOR" => "UKURAN, SISI & PERILAKU TOMBOL",
+        "Global Button Scale" => "Skala semua tombol",
+        "Left-Handed Layout" => "Tata letak kidal",
+        "Mirror movement and action buttons horizontally" => {
+            "Balik tombol gerak dan aksi secara horizontal"
+        }
+        "Toggle Sprint" => "Lari tetap",
+        "Latch sprint on tap instead of holding" => {
+            "Lari tetap menyala saat diketuk, tanpa ditahan"
+        }
+        "Separate Shield Button" => "Tombol perisai terpisah",
+        "Off uses crouching to raise the shield" => "Mati: jongkok untuk mengangkat perisai",
+        "Offhand Button" => "Tombol tangan kiri",
+        "Show the swap-hands button" => "Tampilkan tombol tukar tangan",
+        "Keyboard Button" => "Tombol keyboard",
+        "Show Keys beside Back; fields still open the keyboard automatically" => {
+            "Tampilkan Keys di samping Back; kolom tetap membuka keyboard otomatis"
+        }
+        "Send Custom Input (Keyboard / Mouse / Action)" => {
+            "Kirim input sendiri (Keyboard / Mouse / Aksi)"
+        }
+        // Advanced tab.
+        "FEEDBACK, GAMEPLAY & SHORTCUTS" => "GETAR, GAMEPLAY & PINTASAN",
+        "QUICK DESKTOP KEYS & CUSTOM INPUT" => "TOMBOL PC CEPAT & INPUT SENDIRI",
+        "REAL-TIME 3D RESOLUTION & PERFORMANCE" => "RESOLUSI 3D REAL-TIME & PERFORMA",
+        "Real-Time 3D Resolution Scale (Zero-Lag)" => "Skala resolusi 3D real-time (tanpa lag)",
+        "Auto-Jump" => "Lompat otomatis",
+        "Automatically jump when walking into 1-block ledges" => {
+            "Lompat sendiri saat berjalan ke tepi setinggi 1 blok"
+        }
+        "UI vibration: ON" => "Getar UI: AKTIF",
+        "UI vibration: OFF" => "Getar UI: MATI",
+        "Gameplay vibration: ON" => "Getar gameplay: AKTIF",
+        "Gameplay vibration: OFF" => "Getar gameplay: MATI",
+        "Inventory Walk Controls" => "Kontrol jalan saat tas terbuka",
+        "Keep movement controls active while inventory is open" => {
+            "Kontrol gerak tetap aktif saat tas terbuka"
+        }
+        "In-Game Animations" => "Animasi dalam game",
+        "Animated block textures, view bobbing, FOV transitions & menu motion" => {
+            "Tekstur blok beranimasi, goyang kamera, transisi FOV & gerak menu"
+        }
+        "Apply Standard Menu Visibility" => "Terapkan tampilan menu standar",
+        "Reset in-game vs in-menu visibility flags for active system" => {
+            "Atur ulang tampilan di game dan di menu untuk sistem aktif"
+        }
+        "Authoritative toggle for MCPE and GoyControl menus" => {
+            "Saklar utama untuk menu MCPE dan GoyControl"
+        }
+        "Off by default; enable for desktop pointer in menus & inventory" => {
+            "Mati secara bawaan; nyalakan untuk kursor desktop di menu & tas"
+        }
+        "Tap to type" => "Ketuk untuk mengetik",
+        "Tap a card to open that mod's page." => "Ketuk kartu untuk menyalakan atau mematikan.",
+        "Touch controls and HUD mods in one place." => "Kontrol sentuh dan HUD dalam satu tempat.",
+        // Mods tab.
+        "FPS" => "FPS",
+        "Keystrokes" => "Tombol ditekan",
+        "Coordinates" => "Koordinat",
+        "Effects" => "Efek",
+        "Clock" => "Jam",
+        "Memory" => "Memori",
+        "Items" => "Item",
+        "Speed" => "Kecepatan",
+        "Position" => "Posisi",
+        "Step" => "Langkah",
+        "Tap a card to switch it. Tap the gear to move it." => {
+            "Ketuk kartu untuk nyala/mati. Ketuk roda gigi untuk memindahkan."
+        }
+        "Arrows move the box on screen." => "Panah menggeser kotak di layar.",
+        "HUD" => "HUD",
+        // Common words.
+        "Add" => "Tambah",
+        "Delete Button" => "Hapus tombol",
+        "Discard & Exit" => "Buang & keluar",
+        "Confirm" => "Konfirmasi",
+        "Button" => "Tombol",
+        "Camera" => "Kamera",
+        "Drop" => "Buang",
+        "Attack" => "Serang",
+        _ => return None,
+    })
+}

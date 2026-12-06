@@ -1647,6 +1647,64 @@ fn draw_sparkle(ui: &mut crate::android_control_theme::Ui<'_>, cx: f32, cy: f32,
     }
 }
 
+/// A button on top of the Mods tab: 0 is "Edit controls", 1 is the language switch.
+fn mods_button(cx: f32, y: f32, cw: f32, k: usize) -> [f32; 4] {
+    let half = (cw - 8.0) * 0.5;
+    [cx + k as f32 * (half + 8.0), y, half, 30.0]
+}
+
+/// The card of mod `i`: two cards per row under the buttons.
+fn mods_card(cx: f32, y: f32, cw: f32, i: usize) -> [f32; 4] {
+    let half = (cw - 8.0) * 0.5;
+    [
+        cx + (i % 2) as f32 * (half + 8.0),
+        y + 38.0 + (i / 2) as f32 * 38.0,
+        half,
+        34.0,
+    ]
+}
+
+/// The rectangles of a mod's position panel.
+struct ModsPanel {
+    back: [f32; 4],
+    toggle: [f32; 4],
+    up: [f32; 4],
+    down: [f32; 4],
+    left: [f32; 4],
+    right: [f32; 4],
+    center: [f32; 4],
+    step: [f32; 4],
+}
+
+fn mods_panel(cx: f32, y: f32, cw: f32) -> ModsPanel {
+    let (px, py, s) = (cx + 10.0, y + 44.0, 38.0);
+    let at = |col: f32, row: f32| [px + col * (s + 4.0), py + row * (s + 4.0), s, s];
+    ModsPanel {
+        back: [cx, y, 76.0, 28.0],
+        toggle: [cx + cw - 120.0, y, 120.0, 28.0],
+        up: at(1.0, 0.0),
+        left: at(0.0, 1.0),
+        center: at(1.0, 1.0),
+        right: at(2.0, 1.0),
+        down: at(1.0, 2.0),
+        step: [cx + 150.0, y + 44.0, 130.0, 30.0],
+    }
+}
+
+/// A small filled triangle pointing up (0), down (1), left (2) or right (3), centered on `(x, y)`.
+fn draw_arrow(ui: &mut crate::android_control_theme::Ui<'_>, dir: u8, x: f32, y: f32, c: u32) {
+    for k in 0..7 {
+        let t = k as f32;
+        let w = 2.0 * t + 2.0;
+        match dir {
+            0 => ui.fill(x - w * 0.5, y - 7.0 + t * 2.0, w, 2.0, c),
+            1 => ui.fill(x - w * 0.5, y + 5.0 - t * 2.0, w, 2.0, c),
+            2 => ui.fill(x - 7.0 + t * 2.0, y - w * 0.5, 2.0, w, c),
+            _ => ui.fill(x + 5.0 - t * 2.0, y - w * 0.5, 2.0, w, c),
+        }
+    }
+}
+
 /// Small vector glyph for a Mods card, drawn inside the square `[x, y, s, s]`.
 #[allow(dead_code)]
 fn draw_mod_glyph(ui: &mut crate::android_control_theme::Ui<'_>, i: usize, x: f32, y: f32, s: f32, c: u32) {
@@ -1705,6 +1763,11 @@ fn draw_mod_glyph(ui: &mut crate::android_control_theme::Ui<'_>, i: usize, x: f3
             for k in 0..6 {
                 ui.fill(x + (3.5 + k as f32 * 1.1) * u, y + (10.0 + k as f32 * 1.4) * u, (13.0 - 2.2 * k as f32) * u, 1.5 * u, c);
             }
+        }
+        9 => {
+            ui.stroke_rounded(x + 2.0 * u, y + 2.0 * u, 16.0 * u, 16.0 * u, 8.0 * u, 1.5 * u, c);
+            ui.fill(x + 9.2 * u, y + 5.0 * u, 1.6 * u, 5.5 * u, c);
+            ui.fill(x + 9.2 * u, y + 9.2 * u, 4.5 * u, 1.6 * u, c);
         }
         _ => {
             ui.fill(x + 8.0 * u, y + 1.5 * u, 4.0 * u, 6.0 * u, c);
@@ -2825,15 +2888,57 @@ impl TouchUi {
                 }
             }
             5 => {
-                // Tab 5: Mods (empty for now, only the control editor button)
-                let by = body_y + 76.0;
-                if inside([cx, by, cw, 30.0]) {
-                    self.floating_menu = false;
-                    return Some(InGameMenuAction::OpenControlEditor);
-                }
-                for i in 0..crate::android_mod_cfg::FEATURES.len() {
-                    if inside([cx, by + 38.0 + i as f32 * 38.0, cw, 34.0]) {
+                // Tab 5: Mods (switch cards, a position panel per card, language)
+                use crate::android_mod_cfg as cfg;
+                if let Some(i) = cfg::selected() {
+                    let l = mods_panel(cx, body_y, cw);
+                    if inside(l.back) {
+                        cfg::select(None);
+                        return Some(InGameMenuAction::EditHud);
+                    }
+                    if inside(l.toggle) {
                         return Some(InGameMenuAction::ToggleMod(i));
+                    }
+                    let st = cfg::step();
+                    let moves = [
+                        (l.up, 0, -st),
+                        (l.down, 0, st),
+                        (l.left, -st, 0),
+                        (l.right, st, 0),
+                    ];
+                    for (r, dx, dy) in moves {
+                        if inside(r) {
+                            cfg::nudge(i, dx, dy);
+                            return Some(InGameMenuAction::EditHud);
+                        }
+                    }
+                    if inside(l.center) {
+                        cfg::reset_pos(i);
+                        return Some(InGameMenuAction::EditHud);
+                    }
+                    if inside(l.step) {
+                        cfg::next_step();
+                        return Some(InGameMenuAction::EditHud);
+                    }
+                } else {
+                    if inside(mods_button(cx, body_y, cw, 0)) {
+                        self.floating_menu = false;
+                        return Some(InGameMenuAction::OpenControlEditor);
+                    }
+                    if inside(mods_button(cx, body_y, cw, 1)) {
+                        cfg::toggle_language();
+                        return Some(InGameMenuAction::EditHud);
+                    }
+                    for i in 0..cfg::FEATURES.len() {
+                        let card = mods_card(cx, body_y, cw, i);
+                        let gear = [card[0] + card[2] - 30.0, card[1], 30.0, card[3]];
+                        if inside(gear) {
+                            cfg::select(Some(i));
+                            return Some(InGameMenuAction::EditHud);
+                        }
+                        if inside(card) {
+                            return Some(InGameMenuAction::ToggleMod(i));
+                        }
                     }
                 }
             }
@@ -3978,63 +4083,127 @@ impl TouchUi {
                 );
             }
             5 => {
-                // Tab 5: Mods (welcome card, quick buttons and the feature cards)
-                ui.rounded(cx, body_y, cw, 68.0, 11.0, card_sel);
-                ui.border(cx, body_y, cw, 68.0, 11.0, accent);
-                ui.text(
-                    Face::SemiBold,
-                    11.5,
-                    cx + 14.0,
-                    body_y + 8.0,
-                    text_c,
-                    "Welcome to LumiNyx Client",
-                );
-                ui.text(
-                    Face::Regular,
-                    9.2,
-                    cx + 14.0,
-                    body_y + 28.0,
-                    muted_c,
-                    "Touch controls and HUD mods in one place.",
-                );
-                ui.text(
-                    Face::Regular,
-                    9.2,
-                    cx + 14.0,
-                    body_y + 43.0,
-                    muted_c,
-                    "Tap a card to open that mod's page.",
-                );
-                let by = body_y + 76.0;
-                ui.rounded(cx, by, cw, 30.0, 10.0, card_bg);
-                ui.border(cx, by, cw, 30.0, 10.0, border_c);
-                ui.centered_fit(Face::SemiBold, 10.4, [cx, by, cw, 30.0], text_c, "Edit controls");
-                let glyphs = [2usize, 1, 0, 4, 8];
-                for (i, (name, _)) in crate::android_mod_cfg::FEATURES.iter().enumerate() {
-                    let ry = by + 38.0 + i as f32 * 38.0;
-                    let on = crate::android_mod_cfg::is_on(i);
-                    ui.rounded(cx, ry, cw, 34.0, 10.0, if on { card_sel } else { card_bg });
-                    ui.border(cx, ry, cw, 34.0, 10.0, if on { accent } else { border_c });
+                // Tab 5: Mods (switch cards, a position panel per card, language)
+                use crate::android_mod_cfg as cfg;
+                let glyphs = [2usize, 1, 0, 4, 8, 3, 9, 7, 6, 5];
+                if let Some(i) = cfg::selected() {
+                    let l = mods_panel(cx, body_y, cw);
+                    let on = cfg::is_on(i);
+                    let name = cfg::FEATURES[i].0;
+                    let r = l.back;
+                    ui.rounded(r[0], r[1], r[2], r[3], 9.0, card_bg);
+                    ui.border(r[0], r[1], r[2], r[3], 9.0, border_c);
+                    ui.centered_fit(Face::SemiBold, 10.0, r, text_c, "Back");
                     draw_mod_glyph(
                         &mut ui,
                         glyphs[i],
-                        cx + 12.0,
-                        ry + 7.0,
+                        r[0] + r[2] + 12.0,
+                        r[1] + 4.0,
                         20.0,
-                        if on { accent_hi } else { muted_c },
+                        accent_hi,
                     );
-                    ui.text(Face::SemiBold, 10.6, cx + 42.0, ry + 10.0, text_c, name);
-                    let (label, tone) = if on {
-                        ("Enabled", accent_hi)
-                    } else {
-                        ("Disabled", muted_c)
-                    };
+                    ui.text(Face::SemiBold, 11.0, r[0] + r[2] + 40.0, r[1] + 6.0, text_c, name);
+                    let r = l.toggle;
+                    ui.rounded(r[0], r[1], r[2], r[3], 9.0, if on { card_sel } else { card_bg });
+                    ui.border(r[0], r[1], r[2], r[3], 9.0, if on { accent } else { border_c });
                     ui.centered_fit(
+                        Face::SemiBold,
+                        10.0,
+                        r,
+                        if on { accent_hi } else { muted_c },
+                        if on { "Enabled" } else { "Disabled" },
+                    );
+                    for (r, dir) in [(l.up, 0), (l.down, 1), (l.left, 2), (l.right, 3)] {
+                        ui.rounded(r[0], r[1], r[2], r[3], 10.0, card_bg);
+                        ui.border(r[0], r[1], r[2], r[3], 10.0, border_c);
+                        draw_arrow(&mut ui, dir, r[0] + r[2] * 0.5, r[1] + r[3] * 0.5, accent_hi);
+                    }
+                    let r = l.center;
+                    ui.rounded(r[0], r[1], r[2], r[3], 10.0, card_sel);
+                    ui.border(r[0], r[1], r[2], r[3], 10.0, accent);
+                    ui.centered_fit(Face::SemiBold, 8.6, r, text_c, "Reset");
+                    let (ox, oy) = cfg::offset(i);
+                    let r = l.step;
+                    ui.rounded(r[0], r[1], r[2], r[3], 9.0, card_bg);
+                    ui.border(r[0], r[1], r[2], r[3], 9.0, border_c);
+                    ui.centered_fit(
+                        Face::SemiBold,
+                        10.0,
+                        r,
+                        text_c,
+                        &format!("{}: {}", cfg::tr("Step"), cfg::step()),
+                    );
+                    ui.text(
                         Face::Regular,
                         9.4,
-                        [cx + cw - 84.0, ry, 72.0, 34.0],
-                        tone,
-                        label,
+                        l.step[0],
+                        l.step[1] + 40.0,
+                        muted_c,
+                        &format!("{}: {ox}, {oy}", cfg::tr("Position")),
+                    );
+                    ui.text(
+                        Face::Regular,
+                        9.0,
+                        l.step[0],
+                        l.step[1] + 58.0,
+                        muted_c,
+                        "Arrows move the box on screen.",
+                    );
+                } else {
+                    let labels = ["Edit controls", "Language"];
+                    for (k, label) in labels.iter().enumerate() {
+                        let r = mods_button(cx, body_y, cw, k);
+                        ui.rounded(r[0], r[1], r[2], r[3], 10.0, card_bg);
+                        ui.border(r[0], r[1], r[2], r[3], 10.0, border_c);
+                        ui.centered_fit(Face::SemiBold, 10.4, r, text_c, label);
+                    }
+                    // The language button names the language you get when you tap it.
+                    let r = mods_button(cx, body_y, cw, 1);
+                    let next = if cfg::is_indonesian() { "English" } else { "Indonesia" };
+                    ui.centered_fit(
+                        Face::Regular,
+                        8.6,
+                        [r[0], r[1] + r[3] - 11.0, r[2], 10.0],
+                        accent_hi,
+                        next,
+                    );
+                    for (i, (name, _)) in cfg::FEATURES.iter().enumerate() {
+                        let r = mods_card(cx, body_y, cw, i);
+                        let on = cfg::is_on(i);
+                        ui.rounded(r[0], r[1], r[2], r[3], 10.0, if on { card_sel } else { card_bg });
+                        ui.border(r[0], r[1], r[2], r[3], 10.0, if on { accent } else { border_c });
+                        draw_mod_glyph(
+                            &mut ui,
+                            glyphs[i],
+                            r[0] + 8.0,
+                            r[1] + 7.0,
+                            20.0,
+                            if on { accent_hi } else { muted_c },
+                        );
+                        ui.text(Face::SemiBold, 10.4, r[0] + 34.0, r[1] + 3.0, text_c, name);
+                        ui.text(
+                            Face::Regular,
+                            8.6,
+                            r[0] + 34.0,
+                            r[1] + 19.0,
+                            if on { accent_hi } else { muted_c },
+                            if on { "Enabled" } else { "Disabled" },
+                        );
+                        ui.icon(
+                            Icon::Settings,
+                            r[0] + r[2] - 24.0,
+                            r[1] + (r[3] - 16.0) * 0.5,
+                            16.0,
+                            muted_c,
+                        );
+                    }
+                    ui.text(
+                        Face::Regular,
+                        8.8,
+                        cx,
+                        body_y + 38.0 + 5.0 * 38.0 + 2.0,
+                        muted_c,
+                        "Tap a card to switch it. Tap the gear to move it.",
                     );
                 }
             }
