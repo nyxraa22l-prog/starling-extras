@@ -74,7 +74,7 @@ fn facing(yaw: f32) -> &'static str {
     }
 }
 
-impl Game {
+impl Game<'_> {
     /// Draws the LumiNyx HUD boxes the player switched on.
     pub(super) fn draw_lumi_hud(&mut self, batch: &mut HudBatch, corners: &mut Corners) {
         if !self.native_window() || !self.native_playing() {
