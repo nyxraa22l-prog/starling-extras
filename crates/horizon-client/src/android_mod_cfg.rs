@@ -347,3 +347,6 @@ fn lookup(en: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// Kept for the old "edit HUD" action; the HUD is moved from the Mods tab now.
+pub fn command(_name: &str) {}
