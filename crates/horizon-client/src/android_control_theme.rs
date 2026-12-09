@@ -1448,6 +1448,33 @@ impl<'a> Ui<'a> {
     }
 
     /// Filled axis-aligned rectangle in dp.
+    /// A rectangle in dp that blends smoothly from `top` down to `bottom` (a colour for each
+    /// edge, so there are no steps in it).
+    pub fn fill_v(&mut self, x: f32, y: f32, w: f32, h: f32, top: u32, bottom: u32) {
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let (x0, y0) = (self.px_x(x), self.px_y(y));
+        let (x1, y1) = (self.px_x(x + w), self.px_y(y + h));
+        if x1 > x0 && y1 > y0 {
+            let s = self.scale;
+            self.batch.fill_gradient(
+                self.atlas,
+                (x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s),
+                top,
+                bottom,
+            );
+        }
+    }
+    /// A four-cornered shape in dp in one colour, corners in order round it.
+    pub fn fill_poly(&mut self, corners: [[f32; 2]; 4], color: u32) {
+        if color >> 24 == 0 {
+            return;
+        }
+        let k = self.density / self.scale;
+        self.batch
+            .fill_quad(self.atlas, corners.map(|p| [p[0] * k, p[1] * k]), color);
+    }
     pub fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
         if color >> 24 == 0 || w <= 0.0 || h <= 0.0 {
             return;

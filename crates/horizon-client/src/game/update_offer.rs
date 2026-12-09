@@ -169,6 +169,10 @@ fn density(w: f32, h: f32) -> f32 {
 impl Game<'_> {
     /// Once at start (the check, in the background), then the download while it runs.
     pub(super) fn poll_update_offer(&mut self) {
+        // LumiNyx is its own client: Starling's update would install over it. No check, no offer.
+        if cfg!(target_os = "android") {
+            return;
+        }
         let offer = &mut self.update_offer;
         if !offer.started {
             offer.started = true;

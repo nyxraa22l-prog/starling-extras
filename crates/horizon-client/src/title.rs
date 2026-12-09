@@ -3248,7 +3248,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     let mut ui = crate::android_control_theme::Ui::mobile(atlas, batch, cursor);
                     if main && b.id == 12 {
                         let level = crate::android_mod_cfg::gfx();
-                        crate::lumi_title::draw_gfx_pill(&mut ui, rect, label, level, hover);
+                        let press = crate::lumi_title::press_progress(b.id);
+                        crate::lumi_title::draw_gfx_pill(&mut ui, rect, label, level, hover, press);
                     } else {
                         crate::lumi_title::draw_pill(
                             &mut ui,
@@ -3257,6 +3258,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                             b.enabled,
                             hover,
                             main && b.id == 1,
+                            if main {
+                                crate::lumi_title::press_progress(b.id)
+                            } else {
+                                None
+                            },
                         );
                     }
                 }
@@ -3332,6 +3338,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     size,
                     u32::MAX,
                 );
+            }
+        }
+        if crate::lumi_title::enabled() {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::mem::discriminant(&self.mode).hash(&mut hasher);
+            let veil = crate::lumi_title::fade_in_alpha(hasher.finish());
+            if veil > 0 {
+                batch.fill(atlas, 0.0, 0.0, w, h, rgba(6, 10, 30, veil));
             }
         }
         if let Some(from) = fade_from {
@@ -3556,6 +3571,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         (action, sound)
     }
     fn click_action(&mut self, x: f32, y: f32, (w, h): (f32, f32), hit: Option<u8>) -> Action {
+        if let (Mode::Main, Some(id)) = (&self.mode, hit) {
+            crate::lumi_title::pressed(id);
+        }
         match (&mut self.mode, hit) {
             (Mode::Main, Some(1)) => {
                 // The title button is no longer part of the world-select screen.
