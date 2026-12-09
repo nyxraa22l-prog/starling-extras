@@ -1703,6 +1703,36 @@ impl Title {
             trailing: None,
         };
         match &self.mode {
+            Mode::Main if crate::lumi_title::enabled() => {
+                let account = crate::accounts::in_game();
+                crate::lumi_title::layout(w, h, account)
+                    .into_iter()
+                    .map(|(id, [x, y, bw, _])| {
+                        let (label, enabled) = match id {
+                            1 => ("Singleplayer".to_string(), true),
+                            4 => ("Multiplayer".to_string(), self.allows_multiplayer),
+                            3 => ("Settings".to_string(), true),
+                            2 => ("Quit".to_string(), true),
+                            5 => (lang::get_or("gui.friends.open", "Friends"), true),
+                            6 => (lang::get_or("options.language", "Language..."), true),
+                            7 => (
+                                lang::get_or("options.accessibility", "Accessibility Settings..."),
+                                true,
+                            ),
+                            8 => (account::main_label(), true),
+                            _ => ("EN | ID".to_string(), true),
+                        };
+                        let mut button = b(x, y, bw, &label, enabled, id);
+                        button.icon = match id {
+                            5 => Some(("friends/friends", 15.0)),
+                            6 => Some(("icon/language", 15.0)),
+                            7 => Some(("icon/accessibility", 15.0)),
+                            _ => None,
+                        };
+                        button
+                    })
+                    .collect()
+            }
             Mode::Main => {
                 let cx = (w / 2.0).floor();
                 let y = (h / 4.0).floor() + 48.0;
@@ -2483,6 +2513,34 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             crate::widgets::begin_screen(|| info);
         }
         match &self.mode {
+            Mode::Main if crate::lumi_title::enabled() => {
+                let t = if crate::android_control_theme::motion::launcher_animations_disabled() {
+                    0.0
+                } else {
+                    self.started.elapsed().as_secs_f32()
+                };
+                let mut ui = crate::android_control_theme::Ui::mobile(atlas, batch, cursor);
+                crate::lumi_title::draw_sky(&mut ui, t);
+                crate::lumi_title::draw_card(&mut ui, w, h);
+                let notice = &lang::get_or(
+                    "horizon.title.not_affiliated",
+                    "Not affiliated with Mojang or Microsoft",
+                );
+                let tw = HudBatch::text_width(atlas, notice).ceil();
+                let rect = [w - tw - 2.0, h - 10.0, tw, 10.0];
+                self.credits_button.set(rect);
+                crate::widgets::record(notice, rect, true);
+                let inside = cursor.0 >= rect[0]
+                    && cursor.0 < rect[0] + rect[2]
+                    && cursor.1 >= rect[1]
+                    && cursor.1 < rect[1] + rect[3];
+                crate::widgets::widget_cursor(inside, true);
+                let mut text = Text::literal(notice);
+                if inside {
+                    text = text.underlined();
+                }
+                batch.text_styled(atlas, &text, rect[0], rect[1], u32::MAX, true);
+            }
             Mode::Main => {
                 draw_logo(atlas, batch, w);
                 if !hide_splash && let Some(splash) = self.splash.as_deref() {
@@ -3179,6 +3237,26 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             crate::widgets::widget_cursor(inside, b.enabled);
             let is_focused = self.focused_button == Some(b.id);
             let hover = b.enabled && (inside || is_focused);
+            if matches!(self.mode, Mode::Main) && crate::lumi_title::enabled() {
+                let rect = [b.x, b.y, b.w, 20.0];
+                let label = if b.icon.is_some() { "" } else { b.label.as_str() };
+                {
+                    let mut ui = crate::android_control_theme::Ui::mobile(atlas, batch, cursor);
+                    crate::lumi_title::draw_pill(&mut ui, rect, label, b.enabled, hover, b.id == 1);
+                }
+                if let Some((icon, size)) = b.icon {
+                    batch.sprite_scaled(
+                        atlas,
+                        &format!("gui/sprites/{icon}"),
+                        b.x + (b.w / 2.0).floor() - (size / 2.0).floor(),
+                        b.y + 10.0 - (size / 2.0).floor(),
+                        size,
+                        size,
+                        u32::MAX,
+                    );
+                }
+                continue;
+            }
             let sprite = if !b.enabled {
                 "gui/sprites/widget/button_disabled"
             } else if hover {
@@ -3512,6 +3590,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             }
             (Mode::Main, Some(9)) => {
                 self.mode = Mode::DonationConfirm;
+                Action::None
+            }
+            (Mode::Main, Some(11)) => {
+                crate::android_mod_cfg::toggle_language();
                 Action::None
             }
             (Mode::DonationConfirm, Some(130)) => {

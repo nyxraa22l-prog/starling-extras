@@ -1647,6 +1647,93 @@ fn draw_sparkle(ui: &mut crate::android_control_theme::Ui<'_>, cx: f32, cy: f32,
     }
 }
 
+/// The small panel that stays on the open screen while a HUD box is moved.
+struct AdjustRects {
+    panel: [f32; 4],
+    left: [f32; 4],
+    up: [f32; 4],
+    down: [f32; 4],
+    right: [f32; 4],
+    reset: [f32; 4],
+    step: [f32; 4],
+    side: [f32; 4],
+    done: [f32; 4],
+}
+
+fn adjust_rects(w: f32, h: f32, side: u8) -> AdjustRects {
+    let (pw, ph) = (300.0_f32.min(w - 16.0), 116.0_f32);
+    let px = match side {
+        0 => 10.0,
+        2 => (w - pw - 10.0).max(10.0),
+        _ => ((w - pw) * 0.5).max(10.0),
+    };
+    let py = (h - ph - 10.0).max(4.0);
+    let arrow = |k: f32| [px + 12.0 + k * 46.0, py + 42.0, 40.0, 32.0];
+    AdjustRects {
+        panel: [px, py, pw, ph],
+        left: arrow(0.0),
+        up: arrow(1.0),
+        down: arrow(2.0),
+        right: arrow(3.0),
+        reset: [px + 12.0 + 4.0 * 46.0, py + 42.0, 62.0, 32.0],
+        step: [px + 12.0, py + 80.0, 92.0, 26.0],
+        side: [px + 112.0, py + 80.0, 92.0, 26.0],
+        done: [px + pw - 92.0, py + 6.0, 80.0, 28.0],
+    }
+}
+
+fn draw_adjust_panel(ui: &mut crate::android_control_theme::Ui<'_>, i: usize) {
+    use crate::android_control_theme::{Face, active_theme, color};
+    use crate::android_mod_cfg as cfg;
+    let theme = active_theme();
+    let r = adjust_rects(ui.w, ui.h, cfg::adjust_side());
+    let panel_bg = color::with_alpha(theme.bg_solid, 0.82);
+    let card = color::with_alpha(theme.surface, 0.9);
+    let border = color::with_alpha(theme.border, 1.0);
+    let accent = color::with_alpha(theme.accent, 1.0);
+    let accent_hi = color::with_alpha(color::hex(0xA78BFA, 255), 1.0);
+    let text = color::with_alpha(theme.text_primary, 1.0);
+    let muted = color::with_alpha(theme.text_muted, 1.0);
+    let p = r.panel;
+    ui.rounded(p[0], p[1], p[2], p[3], 14.0, panel_bg);
+    ui.border(p[0], p[1], p[2], p[3], 14.0, border);
+    ui.text(Face::SemiBold, 11.0, p[0] + 14.0, p[1] + 10.0, text, cfg::FEATURES[i].0);
+    let d = r.done;
+    ui.rounded(d[0], d[1], d[2], d[3], 12.0, color::with_alpha(theme.surface_selected, 1.0));
+    ui.border(d[0], d[1], d[2], d[3], 12.0, accent);
+    ui.centered_fit(Face::SemiBold, 10.4, d, accent_hi, "Done");
+    for (rect, dir) in [(r.up, 0), (r.down, 1), (r.left, 2), (r.right, 3)] {
+        ui.rounded(rect[0], rect[1], rect[2], rect[3], 10.0, card);
+        ui.border(rect[0], rect[1], rect[2], rect[3], 10.0, border);
+        draw_arrow(ui, dir, rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5, accent_hi);
+    }
+    let rs = r.reset;
+    ui.rounded(rs[0], rs[1], rs[2], rs[3], 10.0, card);
+    ui.border(rs[0], rs[1], rs[2], rs[3], 10.0, border);
+    ui.centered_fit(Face::SemiBold, 9.6, rs, text, "Reset");
+    let (ox, oy) = cfg::offset(i);
+    let side = match cfg::adjust_side() {
+        0 => "Left",
+        2 => "Right",
+        _ => "Middle",
+    };
+    let step = format!("{}: {}", cfg::tr("Step"), cfg::step());
+    let side_label = format!("{}: {}", cfg::tr("Side"), cfg::tr(side));
+    for (rect, label) in [(r.step, step.as_str()), (r.side, side_label.as_str())] {
+        ui.rounded(rect[0], rect[1], rect[2], rect[3], 10.0, card);
+        ui.border(rect[0], rect[1], rect[2], rect[3], 10.0, border);
+        ui.centered_fit(Face::Regular, 9.4, rect, text, label);
+    }
+    ui.text(
+        Face::Regular,
+        9.4,
+        p[0] + 214.0,
+        p[1] + 86.0,
+        muted,
+        &format!("{ox}, {oy}"),
+    );
+}
+
 /// A button on top of the Mods tab: 0 is "Edit controls", 1 is the language switch.
 fn mods_button(cx: f32, y: f32, cw: f32, k: usize) -> [f32; 4] {
     let half = (cw - 8.0) * 0.5;
@@ -2008,6 +2095,39 @@ impl TouchUi {
             p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
         };
 
+        if let Some(i) = crate::android_mod_cfg::adjusting() {
+            use crate::android_mod_cfg as cfg;
+            let r = adjust_rects(w, h, cfg::adjust_side());
+            if !inside(r.panel) {
+                return None;
+            }
+            if phase == TouchPhase::Started {
+                let st = cfg::step();
+                if inside(r.left) {
+                    cfg::nudge(i, -st, 0);
+                } else if inside(r.up) {
+                    cfg::nudge(i, 0, -st);
+                } else if inside(r.down) {
+                    cfg::nudge(i, 0, st);
+                } else if inside(r.right) {
+                    cfg::nudge(i, st, 0);
+                } else if inside(r.reset) {
+                    cfg::reset_pos(i);
+                } else if inside(r.step) {
+                    cfg::next_step();
+                } else if inside(r.side) {
+                    cfg::next_adjust_side();
+                } else if inside(r.done) {
+                    cfg::set_adjusting(false);
+                    cfg::select(None);
+                    self.floating_menu = true;
+                    self.open_anim.set(0.0);
+                    self.tab_anim.set(0.0);
+                    self.last_anim_tick.set(None);
+                }
+            }
+            return Some(InGameMenuAction::Close);
+        }
         let gui_unit = ui.batch.scale / ui.density;
         let (btn_x, btn_y, btn_w, btn_h) = if self.goy_mode {
             let (bw, bh) = (48.0, 42.0);
@@ -2933,7 +3053,12 @@ impl TouchUi {
                         let card = mods_card(cx, body_y, cw, i);
                         let gear = [card[0] + card[2] - 30.0, card[1], 30.0, card[3]];
                         if inside(gear) {
+                            if !cfg::is_on(i) {
+                                cfg::toggle(i);
+                            }
                             cfg::select(Some(i));
+                            cfg::set_adjusting(true);
+                            self.floating_menu = false;
                             return Some(InGameMenuAction::EditHud);
                         }
                         if inside(card) {
@@ -3021,6 +3146,10 @@ impl TouchUi {
         }
         let mut ui = Ui::mobile(a, b, (0.0, 0.0));
         let (w, h) = (ui.w, ui.h);
+        if let Some(i) = crate::android_mod_cfg::adjusting() {
+            draw_adjust_panel(&mut ui, i);
+            return;
+        }
         let (open_t, tab_t) = self.step_animations();
         let open_ease = 1.0 - (1.0 - open_t).powi(3);
         let tab_ease = 1.0 - (1.0 - tab_t).powi(3);

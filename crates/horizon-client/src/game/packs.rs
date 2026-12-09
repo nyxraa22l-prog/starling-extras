@@ -61,6 +61,8 @@ pub fn open_uri(uri: &str) {
     #[cfg(not(windows))]
     open_folder(Path::new(uri));
 }
+/// The LumiNyx Glass pack is off: the game shows the vanilla textures. Set true to load it again.
+const LUMI_PACK_ON: bool = false;
 static LUMI_PACK: &[u8] = include_bytes!("../../assets/lumi-pack.zip");
 /// LumiNyx: the locked built-in pack, written to the cache so it can be read as a zip.
 fn lumi_pack() -> Option<Pack> {
@@ -81,7 +83,9 @@ pub fn startup_root(
 ) -> std::io::Result<PathBuf> {
     let all = packs::discover(vanilla, &packs_dir());
     let mut enabled = packs::enabled(&all, selected);
-    enabled.extend(lumi_pack());
+    if LUMI_PACK_ON {
+        enabled.extend(lumi_pack());
+    }
     enabled.extend_from_slice(server);
     packs::resource_root(vanilla, &enabled, &cache_dir())
 }
@@ -154,7 +158,9 @@ pub(super) fn pack_infos(vanilla: &Path, server: &[Pack]) -> Vec<PackInfo> {
         .iter()
         .map(info)
         .collect();
-    infos.extend(lumi_pack().iter().map(downloaded_info));
+    if LUMI_PACK_ON {
+        infos.extend(lumi_pack().iter().map(downloaded_info));
+    }
     infos.extend(server.iter().map(downloaded_info));
     infos.push(vanilla_info(vanilla));
     infos

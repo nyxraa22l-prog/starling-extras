@@ -769,6 +769,10 @@ pub struct Ui<'a> {
     clip: Option<[f32; 4]>,
 }
 impl<'a> Ui<'a> {
+    /// `v` GUI units in dp.
+    pub fn from_gui(&self, v: f32) -> f32 {
+        v * self.scale / self.density
+    }
     /// `cursor` is in GUI pixels, like every screen's input.
     pub fn new(atlas: &'a HudAtlas, batch: &'a mut HudBatch, cursor: (f32, f32)) -> Self {
         let scale = batch.scale;

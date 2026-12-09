@@ -39,6 +39,8 @@ thread_local! {
     static CACHE: RefCell<Cache> = const { RefCell::new(Cache { at: None, on: [false; N], off: [(0, 0); N] }) };
     static SELECTED: Cell<Option<usize>> = const { Cell::new(None) };
     static STEP: Cell<usize> = const { Cell::new(1) };
+    static ADJUSTING: Cell<bool> = const { Cell::new(false) };
+    static SIDE: Cell<u8> = const { Cell::new(1) };
 }
 
 /// Language: 0 not read yet, 1 English, 2 Indonesian.
@@ -155,6 +157,28 @@ pub fn select(i: Option<usize>) {
     SELECTED.with(|s| s.set(i));
 }
 
+/// Whether the hub is shut so the player can move the selected box on the open screen.
+pub fn adjusting() -> Option<usize> {
+    if ADJUSTING.with(Cell::get) {
+        selected()
+    } else {
+        None
+    }
+}
+
+pub fn set_adjusting(on: bool) {
+    ADJUSTING.with(|a| a.set(on));
+}
+
+/// Where the small adjust panel sits: 0 left, 1 middle, 2 right.
+pub fn adjust_side() -> u8 {
+    SIDE.with(Cell::get)
+}
+
+pub fn next_adjust_side() {
+    SIDE.with(|s| s.set((s.get() + 1) % 3));
+}
+
 const STEPS: [i32; 3] = [2, 6, 16];
 
 /// How far one arrow tap moves a box.
@@ -211,7 +235,6 @@ fn lookup(en: &str) -> Option<&'static str> {
         "Mods" => "Mod",
         "Back" => "Kembali",
         "Cancel" => "Batal",
-        "Done" => "Selesai",
         "Copy" => "Salin",
         "Enabled" => "Aktif",
         "Disabled" => "Nonaktif",
@@ -334,6 +357,17 @@ fn lookup(en: &str) -> Option<&'static str> {
             "Ketuk kartu untuk nyala/mati. Ketuk roda gigi untuk memindahkan."
         }
         "Arrows move the box on screen." => "Panah menggeser kotak di layar.",
+        "Done" => "Selesai",
+        "Singleplayer" => "Main sendiri",
+        "Multiplayer" => "Multipemain",
+        "Settings" => "Pengaturan",
+        "Quit" => "Keluar",
+        "Account" => "Akun",
+        "LumiNyx Client v1.0" => "LumiNyx Client v1.0",
+        "Side" => "Sisi",
+        "Left" => "Kiri",
+        "Middle" => "Tengah",
+        "Right" => "Kanan",
         "HUD" => "HUD",
         // Common words.
         "Add" => "Tambah",
