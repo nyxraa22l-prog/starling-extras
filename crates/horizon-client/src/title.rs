@@ -1720,6 +1720,7 @@ impl Title {
                                 true,
                             ),
                             8 => (account::main_label(), true),
+                            12 => (crate::android_mod_cfg::gfx_label(), true),
                             _ => ("EN | ID".to_string(), true),
                         };
                         let mut button = b(x, y, bw, &label, enabled, id);
@@ -2202,9 +2203,7 @@ impl Title {
                 ]
                 .into_iter()
                 .enumerate()
-                .map(|(i, (id, label))| {
-                    b(positions[i].0, positions[i].1, 150.0, &label, true, id)
-                })
+                .map(|(i, (id, label))| b(positions[i].0, positions[i].1, 150.0, &label, true, id))
                 .collect()
             }
             Mode::Backup { .. } => Vec::new(),
@@ -3237,12 +3236,40 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             crate::widgets::widget_cursor(inside, b.enabled);
             let is_focused = self.focused_button == Some(b.id);
             let hover = b.enabled && (inside || is_focused);
-            if matches!(self.mode, Mode::Main) && crate::lumi_title::enabled() {
+            if crate::lumi_title::enabled() {
                 let rect = [b.x, b.y, b.w, 20.0];
-                let label = if b.icon.is_some() { "" } else { b.label.as_str() };
+                let label = if b.icon.is_some() {
+                    ""
+                } else {
+                    b.label.as_str()
+                };
+                let main = matches!(self.mode, Mode::Main);
                 {
                     let mut ui = crate::android_control_theme::Ui::mobile(atlas, batch, cursor);
-                    crate::lumi_title::draw_pill(&mut ui, rect, label, b.enabled, hover, b.id == 1);
+                    if main && b.id == 12 {
+                        let level = crate::android_mod_cfg::gfx();
+                        crate::lumi_title::draw_gfx_pill(&mut ui, rect, label, level, hover);
+                    } else {
+                        crate::lumi_title::draw_pill(
+                            &mut ui,
+                            rect,
+                            label,
+                            b.enabled,
+                            hover,
+                            main && b.id == 1,
+                        );
+                    }
+                }
+                if let Some((icon, size)) = b.trailing {
+                    batch.sprite_scaled(
+                        atlas,
+                        &format!("gui/sprites/{icon}"),
+                        b.x + b.w - size - 2.0,
+                        b.y + 10.0 - (size / 2.0).floor(),
+                        size,
+                        size,
+                        u32::MAX,
+                    );
                 }
                 if let Some((icon, size)) = b.icon {
                     batch.sprite_scaled(
@@ -3594,6 +3621,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             }
             (Mode::Main, Some(11)) => {
                 crate::android_mod_cfg::toggle_language();
+                Action::None
+            }
+            (Mode::Main, Some(12)) => {
+                crate::android_mod_cfg::cycle_gfx();
                 Action::None
             }
             (Mode::DonationConfirm, Some(130)) => {

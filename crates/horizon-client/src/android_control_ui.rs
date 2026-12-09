@@ -1734,10 +1734,10 @@ fn draw_adjust_panel(ui: &mut crate::android_control_theme::Ui<'_>, i: usize) {
     );
 }
 
-/// A button on top of the Mods tab: 0 is "Edit controls", 1 is the language switch.
+/// A button on top of the Mods tab: 0 is "Edit controls", 1 is the language switch, 2 the graphics level.
 fn mods_button(cx: f32, y: f32, cw: f32, k: usize) -> [f32; 4] {
-    let half = (cw - 8.0) * 0.5;
-    [cx + k as f32 * (half + 8.0), y, half, 30.0]
+    let third = (cw - 16.0) / 3.0;
+    [cx + k as f32 * (third + 8.0), y, third, 30.0]
 }
 
 /// The card of mod `i`: two cards per row under the buttons.
@@ -3049,6 +3049,10 @@ impl TouchUi {
                         cfg::toggle_language();
                         return Some(InGameMenuAction::EditHud);
                     }
+                    if inside(mods_button(cx, body_y, cw, 2)) {
+                        cfg::cycle_gfx();
+                        return Some(InGameMenuAction::EditHud);
+                    }
                     for i in 0..cfg::FEATURES.len() {
                         let card = mods_card(cx, body_y, cw, i);
                         let gear = [card[0] + card[2] - 30.0, card[1], 30.0, card[3]];
@@ -4279,7 +4283,7 @@ impl TouchUi {
                         "Arrows move the box on screen.",
                     );
                 } else {
-                    let labels = ["Edit controls", "Language"];
+                    let labels = ["Edit controls", "Language", "Graphics"];
                     for (k, label) in labels.iter().enumerate() {
                         let r = mods_button(cx, body_y, cw, k);
                         ui.rounded(r[0], r[1], r[2], r[3], 10.0, card_bg);
@@ -4295,6 +4299,15 @@ impl TouchUi {
                         [r[0], r[1] + r[3] - 11.0, r[2], 10.0],
                         accent_hi,
                         next,
+                    );
+                    // The graphics button shows the level it is on.
+                    let r = mods_button(cx, body_y, cw, 2);
+                    ui.centered_fit(
+                        Face::Regular,
+                        8.6,
+                        [r[0], r[1] + r[3] - 11.0, r[2], 10.0],
+                        accent_hi,
+                        cfg::gfx_name(),
                     );
                     for (i, (name, _)) in cfg::FEATURES.iter().enumerate() {
                         let r = mods_card(cx, body_y, cw, i);

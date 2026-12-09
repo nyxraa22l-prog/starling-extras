@@ -2244,6 +2244,12 @@ impl Game<'_> {
     /// says is taken.
     pub(super) fn native_hud(&mut self, batch: &mut HudBatch, corners: &mut Corners) {
         self.draw_lumi_hud(batch, corners);
+        horizon_client::lumi_title::enabled();
+        if horizon_client::android_mod_cfg::take_gfx_dirty() {
+            horizon_client::android_mod_cfg::apply_graphics(&mut self.settings);
+            self.apply_settings();
+            self.settings.save(&Self::options_path());
+        }
         mod_api::dispatch_hud(self, mod_api::mods(), batch, corners);
     }
     /// Before one of vanilla's HUD layers is drawn (`RenderGuiLayerEvent.Pre`):

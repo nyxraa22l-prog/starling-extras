@@ -57,6 +57,44 @@ fn parse_nine_slice(v: &serde_json::Value) -> Option<NineSlice> {
 /// of each button it drew (`widget/button_1`...), and the writing on a pressed one (RGB, 0: none).
 static BUTTON_TAKES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 static PRESSED_LABEL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Whether buttons are drawn as glass (a translucent fill and a thin light border), as the
+/// phone launcher's LumiNyx look wants, instead of the vanilla button sprite.
+static GLASS_BUTTONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A replacement for the menu background (a full-screen look drawn by code), if one is set.
+type MenuBackgroundHook = fn(&mut HudBatch, &HudAtlas, [f32; 2]);
+static MENU_BACKGROUND_HOOK: std::sync::RwLock<Option<MenuBackgroundHook>> =
+    std::sync::RwLock::new(None);
+/// Draws every button as glass from now on.
+pub fn set_glass_buttons(on: bool) {
+    GLASS_BUTTONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+/// Replaces the dirt-like menu background of full screens by `hook`, given the screen size.
+pub fn set_menu_background_hook(hook: MenuBackgroundHook) {
+    *MENU_BACKGROUND_HOOK
+        .write()
+        .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+}
+/// A glass button: a translucent fill inside a one-pixel light border, corners notched.
+fn glass_button(
+    batch: &mut HudBatch,
+    atlas: &HudAtlas,
+    [x, y, w, h]: [f32; 4],
+    active: bool,
+    hover: bool,
+) {
+    let (fill, line) = if !active {
+        (rgba(255, 255, 255, 14), rgba(255, 255, 255, 46))
+    } else if hover {
+        (rgba(103, 232, 249, 72), rgba(103, 232, 249, 235))
+    } else {
+        (rgba(255, 255, 255, 30), rgba(255, 255, 255, 112))
+    };
+    batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, fill);
+    batch.fill(atlas, x + 1.0, y, w - 2.0, 1.0, line);
+    batch.fill(atlas, x + 1.0, y + h - 1.0, w - 2.0, 1.0, line);
+    batch.fill(atlas, x, y + 1.0, 1.0, h - 2.0, line);
+    batch.fill(atlas, x + w - 1.0, y + 1.0, 1.0, h - 2.0, line);
+}
 
 fn load_skin(root: &Path) {
     use std::sync::atomic::Ordering::Relaxed;
@@ -636,8 +674,12 @@ pub fn button_as(
     } else {
         "gui/sprites/widget/button"
     };
-    let sprite = button_take(sprite, x.round() as i32, y.round() as i32);
-    nine_slice(batch, atlas, &sprite, x, y, w, h, u32::MAX);
+    if GLASS_BUTTONS.load(std::sync::atomic::Ordering::Relaxed) {
+        glass_button(batch, atlas, [x, y, w, h], active, hover);
+    } else {
+        let sprite = button_take(sprite, x.round() as i32, y.round() as i32);
+        nine_slice(batch, atlas, &sprite, x, y, w, h, u32::MAX);
+    }
     let color = match pressed_label() {
         Some(rgb) if active && hover => rgba((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255),
         _ if active => rgba(255, 255, 255, 255),
@@ -772,6 +814,16 @@ pub fn menu_background(
     h: f32,
     in_world: bool,
 ) {
+    if !in_world
+        && x == 0.0
+        && y == 0.0
+        && let Some(hook) = *MENU_BACKGROUND_HOOK
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+    {
+        hook(batch, atlas, [w, h]);
+        return;
+    }
     let sprite = if in_world {
         "gui/inworld_menu_background"
     } else {

@@ -117,7 +117,42 @@ pub const LOGO_SHAPES: &[&[&[[f32; 2]]]] = &[
 
 /// Whether the title uses this look: on a phone only.
 pub fn enabled() -> bool {
-    cfg!(target_os = "android")
+    let on = cfg!(target_os = "android");
+    if on {
+        init();
+    }
+    on
+}
+
+/// Once: every full-screen menu gets the code-drawn sky and every button turns to glass.
+fn init() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        crate::ui::set_glass_buttons(true);
+        crate::ui::set_menu_background_hook(menu_background);
+    });
+}
+
+/// Seconds for the sky's motion (0 when the launcher animations are off).
+pub fn time() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    if crate::android_control_theme::motion::launcher_animations_disabled() {
+        return 0.0;
+    }
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f32()
+}
+
+/// The menu background hook: the sky over a screen of `size` GUI units.
+fn menu_background(
+    batch: &mut crate::hud::HudBatch,
+    atlas: &crate::hud::HudAtlas,
+    _size: [f32; 2],
+) {
+    let mut ui = Ui::mobile(atlas, batch, (-1.0, -1.0));
+    draw_sky(&mut ui, time());
 }
 
 /// The glass card at the left, in GUI units.
@@ -143,6 +178,7 @@ pub fn layout(w: f32, h: f32, account: bool) -> Vec<(u8, [f32; 4])> {
     for (i, id) in [5u8, 6, 7].into_iter().enumerate() {
         out.push((id, [bx + i as f32 * 24.0, y0 + 72.0, 20.0, 20.0]));
     }
+    out.push((12, [bx + 72.0, y0 + 72.0, bw - 72.0, 20.0]));
     let mut right = w - 8.0;
     if account {
         out.push((8, [right - 72.0, 6.0, 72.0, 20.0]));
@@ -170,10 +206,18 @@ fn logo_color(u: f32) -> u32 {
     }
 }
 
-/// Fills the traced logo with its left edge at `x`, its top at `y` and `width` dp wide.
-pub fn draw_logo(ui: &mut Ui<'_>, x: f32, y: f32, width: f32) {
+type LogoSpan = (f32, f32, f32, f32, u32);
+
+thread_local! {
+    /// The logo's spans for one width and step, worked out once.
+    static LOGO: std::cell::RefCell<Option<(u32, u32, Vec<LogoSpan>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The spans `(x, y, length, height, rgb)` that fill the logo `width` dp wide, `step` dp per row.
+fn build_logo(width: f32, step: f32) -> Vec<LogoSpan> {
     let k = width / 1000.0;
-    let step = (1.0 / ui.density).max(0.4);
+    let mut out = Vec::new();
     for shape in LOGO_SHAPES {
         let (mut top, mut bottom) = (f32::MAX, f32::MIN);
         for ring in *shape {
@@ -201,19 +245,212 @@ pub fn draw_logo(ui: &mut Ui<'_>, x: f32, y: f32, width: f32) {
                 while sx < ex {
                     let len = (ex - sx).min(5.0);
                     let u = ((sx + len * 0.5) / width) * 0.7 + (row / (LOGO_H * k)) * 0.3;
-                    ui.fill(
-                        x + sx,
-                        y + row,
-                        len + 0.3,
-                        step + 0.3,
-                        color::hex(logo_color(u), 255),
-                    );
+                    out.push((sx, row, len, step, logo_color(u)));
                     sx += len;
                 }
             }
             row += step;
         }
     }
+    out
+}
+
+/// Fills the traced logo with its left edge at `x`, its top at `y` and `width` dp wide.
+pub fn draw_logo(ui: &mut Ui<'_>, x: f32, y: f32, width: f32) {
+    let step = (1.0 / ui.density).max(0.4);
+    let key = (width.to_bits(), step.to_bits());
+    LOGO.with_borrow_mut(|cache| {
+        if cache.as_ref().is_none_or(|(a, b, _)| (*a, *b) != key) {
+            *cache = Some((key.0, key.1, build_logo(width, step)));
+        }
+        if let Some((_, _, spans)) = cache.as_ref() {
+            for &(sx, sy, len, h, rgb) in spans {
+                ui.fill(x + sx, y + sy, len + 0.3, h + 0.3, color::hex(rgb, 255));
+            }
+        }
+    });
+}
+
+/// The night sky, all drawn by code: a deep gradient, aurora bands that drift smoothly, stars
+/// that twinkle and two hill layers. It covers the whole screen.
+pub fn draw_sky(ui: &mut Ui<'_>, t: f32) {
+    let (w, h) = (ui.w, ui.h);
+    let strips = 24;
+    for i in 0..strips {
+        let u = i as f32 / (strips - 1) as f32;
+        let rgb = mix(0x04061A, 0x18235A, u * u);
+        let y0 = h * i as f32 / strips as f32;
+        ui.fill(0.0, y0, w, h / strips as f32 + 0.6, color::hex(rgb, 255));
+    }
+    let bands = [
+        (0.22, 18.0, 0.55, 0x22D3EE, 36u8, 0.9),
+        (0.30, 22.0, 0.40, 0xA78BFA, 40, 1.3),
+        (0.14, 14.0, 0.70, 0x5CFFB0, 30, 0.6),
+    ];
+    let step = 10.0;
+    for (base, amp, speed, rgb, alpha, freq) in bands {
+        let mut x = 0.0;
+        while x < w {
+            let mx = x + step * 0.5;
+            let wave = (t * speed + mx * 0.012 * freq).sin() * amp
+                + (t * 0.3 + mx * 0.005).sin() * amp * 0.5;
+            let y = h * base + wave;
+            let thick = 26.0 + (mx * 0.02 + t * 0.4).sin() * 8.0;
+            let a = |f: f32| color::hex(rgb, (alpha as f32 * f) as u8);
+            ui.fill(x, y - thick * 0.5, step, thick * 0.5, a(0.35));
+            ui.fill(x, y, step, thick, a(1.0));
+            ui.fill(x, y + thick, step, thick * 0.6, a(0.45));
+            ui.fill(x, y + thick * 1.6, step, thick * 0.6, a(0.18));
+            x += step;
+        }
+    }
+    let mut seed: u32 = 0x9E37_79B9;
+    for i in 0..44 {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let sx = (seed >> 8) as f32 / 16_777_216.0 * w;
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let sy = (seed >> 8) as f32 / 16_777_216.0 * h * 0.62;
+        let twinkle = 0.5 + 0.5 * (t * (0.8 + (i % 5) as f32 * 0.3) + i as f32).sin();
+        let size = if i % 7 == 0 { 2.4 } else { 1.4 };
+        let rgb = match i % 3 {
+            0 => 0x67E8F9,
+            1 => 0xA78BFA,
+            _ => 0xFFFFFF,
+        };
+        ui.fill(
+            sx,
+            sy,
+            size,
+            size,
+            color::hex(rgb, (60.0 + 170.0 * twinkle) as u8),
+        );
+    }
+    let hill = 8.0;
+    let mut x = 0.0;
+    while x < w {
+        let mx = x + hill * 0.5;
+        let far = h * 0.80 + (mx * 0.011).sin() * 16.0 + (mx * 0.027 + 1.0).sin() * 7.0;
+        let near = h * 0.88 + (mx * 0.016 + 2.0).sin() * 12.0 + (mx * 0.041).sin() * 4.0;
+        ui.fill(x, far, hill, h - far, color::hex(0x0E1636, 255));
+        ui.fill(x, near, hill, h - near, color::hex(0x080C24, 255));
+        x += hill;
+    }
+}
+
+/// The glass card at the left, in GUI units.
+pub fn card(w: f32, h: f32) -> [f32; 4] {
+    let cw = (w * 0.44).clamp(150.0, 220.0);
+    [8.0, 8.0, cw, (h - 16.0).max(60.0)]
+}
+
+/// Where each main-menu button sits, in GUI units: `(id, [x, y, w, h])`, buttons 20 high.
+/// Ids: 1 singleplayer, 4 multiplayer, 3 settings, 2 quit, 5/6/7 icon buttons, 8 account,
+/// 11 language.
+pub fn layout(w: f32, h: f32, account: bool) -> Vec<(u8, [f32; 4])> {
+    let c = card(w, h);
+    let (bx, bw) = (c[0] + 14.0, c[2] - 28.0);
+    let y0 = c[1] + 58.0;
+    let half = ((bw - 4.0) * 0.5).floor();
+    let mut out = vec![
+        (1, [bx, y0, bw, 20.0]),
+        (4, [bx, y0 + 24.0, bw, 20.0]),
+        (3, [bx, y0 + 48.0, half, 20.0]),
+        (2, [bx + half + 4.0, y0 + 48.0, half, 20.0]),
+    ];
+    for (i, id) in [5u8, 6, 7].into_iter().enumerate() {
+        out.push((id, [bx + i as f32 * 24.0, y0 + 72.0, 20.0, 20.0]));
+    }
+    out.push((12, [bx + 72.0, y0 + 72.0, bw - 72.0, 20.0]));
+    let mut right = w - 8.0;
+    if account {
+        out.push((8, [right - 72.0, 6.0, 72.0, 20.0]));
+        right -= 76.0;
+    }
+    out.push((11, [right - 44.0, 6.0, 44.0, 20.0]));
+    out
+}
+
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let ch = |s: u32| {
+        let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
+        (x + (y - x) * t).round() as u32
+    };
+    (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// The logo's color at `u` (0 top left, 1 bottom right).
+fn logo_color(u: f32) -> u32 {
+    if u < 0.5 {
+        mix(0x9BF6FF, 0x00E5FF, u * 2.0)
+    } else {
+        mix(0x00E5FF, 0x1E88FF, (u - 0.5) * 2.0)
+    }
+}
+
+type LogoSpan = (f32, f32, f32, f32, u32);
+
+thread_local! {
+    /// The logo's spans for one width and step, worked out once.
+    static LOGO: std::cell::RefCell<Option<(u32, u32, Vec<LogoSpan>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The spans `(x, y, length, height, rgb)` that fill the logo `width` dp wide, `step` dp per row.
+fn build_logo(width: f32, step: f32) -> Vec<LogoSpan> {
+    let k = width / 1000.0;
+    let mut out = Vec::new();
+    for shape in LOGO_SHAPES {
+        let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+        for ring in *shape {
+            for p in *ring {
+                top = top.min(p[1]);
+                bottom = bottom.max(p[1]);
+            }
+        }
+        let mut row = top * k + step * 0.5;
+        while row < bottom * k {
+            let yy = row / k;
+            let mut cuts: Vec<f32> = Vec::new();
+            for ring in *shape {
+                let n = ring.len();
+                for i in 0..n {
+                    let (a, b) = (ring[i], ring[(i + 1) % n]);
+                    if (a[1] <= yy) != (b[1] <= yy) {
+                        cuts.push(a[0] + (yy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                    }
+                }
+            }
+            cuts.sort_by(f32::total_cmp);
+            for pair in cuts.chunks_exact(2) {
+                let (mut sx, ex) = (pair[0] * k, pair[1] * k);
+                while sx < ex {
+                    let len = (ex - sx).min(5.0);
+                    let u = ((sx + len * 0.5) / width) * 0.7 + (row / (LOGO_H * k)) * 0.3;
+                    out.push((sx, row, len, step, logo_color(u)));
+                    sx += len;
+                }
+            }
+            row += step;
+        }
+    }
+    out
+}
+
+/// Fills the traced logo with its left edge at `x`, its top at `y` and `width` dp wide.
+pub fn draw_logo(ui: &mut Ui<'_>, x: f32, y: f32, width: f32) {
+    let step = (1.0 / ui.density).max(0.4);
+    let key = (width.to_bits(), step.to_bits());
+    LOGO.with_borrow_mut(|cache| {
+        if cache.as_ref().is_none_or(|(a, b, _)| (*a, *b) != key) {
+            *cache = Some((key.0, key.1, build_logo(width, step)));
+        }
+        if let Some((_, _, spans)) = cache.as_ref() {
+            for &(sx, sy, len, h, rgb) in spans {
+                ui.fill(x + sx, y + sy, len + 0.3, h + 0.3, color::hex(rgb, 255));
+            }
+        }
+    });
 }
 
 /// The night sky over the panorama: a dark wash, aurora bands that drift and stars that twinkle.
@@ -280,19 +517,41 @@ pub fn draw_card(ui: &mut Ui<'_>, w: f32, h: f32) {
     ui.border(cx, cy, cw, ch, 16.0, color::hex(0xFFFFFF, 56));
     let logo_w = 40.0;
     draw_logo(ui, cx + 14.0, cy + 12.0, logo_w);
-    ui.text(
-        Face::SemiBold,
-        22.0,
-        cx + 14.0 + logo_w + 12.0,
-        cy + 8.0,
-        color::hex(0xFFFFFF, 255),
-        "LumiNyx",
-    );
+    // The name in the logo's gradient, with a thin line of the same under it.
+    let (name, size) = ("LumiNyx", 22.0);
+    let tx = cx + 14.0 + logo_w + 12.0;
+    let total = ui.measure(Face::SemiBold, size, name).max(1.0);
+    let mut px = tx;
+    for ch in name.chars() {
+        let part = ch.to_string();
+        let cw_part = ui.measure(Face::SemiBold, size, &part);
+        let u = (px - tx + cw_part * 0.5) / total;
+        ui.text(
+            Face::SemiBold,
+            size,
+            px,
+            cy + 8.0,
+            color::hex(logo_color(u), 255),
+            &part,
+        );
+        px += cw_part;
+    }
+    let pieces = 14;
+    for i in 0..pieces {
+        let u = (i as f32 + 0.5) / pieces as f32;
+        ui.fill(
+            tx + total * i as f32 / pieces as f32,
+            cy + 33.0,
+            total / pieces as f32 + 0.3,
+            1.5,
+            color::hex(logo_color(u), 255),
+        );
+    }
     ui.text(
         Face::Regular,
         10.0,
-        cx + 14.0 + logo_w + 13.0,
-        cy + 34.0,
+        tx + 1.0,
+        cy + 37.0,
         color::hex(0x9FB0D8, 255),
         "Client",
     );
@@ -340,4 +599,36 @@ pub fn draw_pill(
             label,
         );
     }
+}
+
+/// The graphics button: a cyan pill with three bars, as many lit as the level (0 low .. 2 high).
+pub fn draw_gfx_pill(ui: &mut Ui<'_>, rect: [f32; 4], label: &str, level: u8, hover: bool) {
+    let k = ui.from_gui(1.0);
+    let [x, y, w, h] = [rect[0] * k, rect[1] * k, rect[2] * k, rect[3] * k];
+    let radius = h * 0.5;
+    let base = [30u8, 50, 76][level.min(2) as usize];
+    let fill = color::hex(0x00E5FF, if hover { base + 28 } else { base });
+    ui.rounded(x, y, w, h, radius, fill);
+    ui.border(x, y, w, h, radius, color::hex(0x00E5FF, 255));
+    let bx = x + h * 0.5 + 1.0;
+    let floor = y + h * 0.5 + 4.0;
+    for i in 0..3u8 {
+        let bar = 3.0 + i as f32 * 3.0;
+        let a = if i <= level { 255 } else { 90 };
+        ui.fill(
+            bx + i as f32 * 3.6,
+            floor - bar,
+            2.4,
+            bar,
+            color::hex(0x9BF6FF, a),
+        );
+    }
+    let left = bx + 11.0;
+    ui.centered_fit(
+        Face::SemiBold,
+        9.4,
+        [left, y, x + w - left - 4.0, h],
+        color::hex(0x9BF6FF, 255),
+        label,
+    );
 }

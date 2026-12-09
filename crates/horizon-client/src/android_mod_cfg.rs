@@ -207,6 +207,116 @@ pub fn toggle_language() {
     write_key("lang", if id { "id" } else { "en" });
 }
 
+/// Graphics level: 0 low, 1 medium, 2 high; 255 until read from the file.
+static GFX: AtomicU8 = AtomicU8::new(255);
+/// Set when the level changed in the game, so the running game applies it.
+static GFX_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The graphics level (0 low, 1 medium, 2 high), medium by default.
+pub fn gfx() -> u8 {
+    let v = GFX.load(Ordering::Relaxed);
+    if v <= 2 {
+        return v;
+    }
+    let text = std::fs::read_to_string(path()).unwrap_or_default();
+    let level = read_value(&text, "gfx")
+        .and_then(|v| v.parse::<u8>().ok())
+        .filter(|v| *v <= 2)
+        .unwrap_or(1);
+    GFX.store(level, Ordering::Relaxed);
+    level
+}
+
+/// Whether the player ever picked a level: until then the game's own options stay as they are.
+pub fn gfx_chosen() -> bool {
+    let text = std::fs::read_to_string(path()).unwrap_or_default();
+    read_value(&text, "gfx").is_some()
+}
+
+/// The name of the level, in the menu language.
+pub fn gfx_name() -> &'static str {
+    match (gfx(), is_indonesian()) {
+        (0, true) => "Rendah",
+        (0, false) => "Low",
+        (1, true) => "Sedang",
+        (1, false) => "Medium",
+        (_, true) => "Tinggi",
+        (_, false) => "High",
+    }
+}
+
+/// "Graphics: Medium", in the menu language.
+pub fn gfx_label() -> String {
+    format!(
+        "{}: {}",
+        if is_indonesian() {
+            "Grafik"
+        } else {
+            "Graphics"
+        },
+        gfx_name()
+    )
+}
+
+/// Applies the level to the options: the distances, the clouds, the particles and the shadows.
+pub fn apply_graphics(s: &mut crate::settings::Settings) {
+    match gfx() {
+        0 => {
+            s.render_distance = 4;
+            s.simulation_distance = 5;
+            s.clouds = "false".to_string();
+            s.particles = 2;
+            s.entity_shadows = false;
+            s.smooth_lighting = false;
+            s.entity_distance = 0.5;
+            s.biome_blend = 0;
+            s.vignette = false;
+        }
+        1 => {
+            s.render_distance = 8;
+            s.simulation_distance = 6;
+            s.clouds = "fast".to_string();
+            s.particles = 1;
+            s.entity_shadows = false;
+            s.smooth_lighting = true;
+            s.entity_distance = 1.0;
+            s.biome_blend = 2;
+            s.vignette = false;
+        }
+        _ => {
+            s.render_distance = 12;
+            s.simulation_distance = 8;
+            s.clouds = "true".to_string();
+            s.particles = 0;
+            s.entity_shadows = true;
+            s.smooth_lighting = true;
+            s.entity_distance = 1.5;
+            s.biome_blend = 3;
+            s.vignette = true;
+        }
+    }
+}
+
+/// Moves to the next level (low, medium, high, low...), remembers it and writes it to the
+/// options file; a running game picks it up through `take_gfx_dirty`.
+pub fn cycle_gfx() {
+    let next = (gfx() + 1) % 3;
+    GFX.store(next, Ordering::Relaxed);
+    write_key("gfx", &next.to_string());
+    let options = crate::logging::player_dir().join("options.txt");
+    if options.exists() {
+        let mut settings = crate::settings::Settings::load(&options);
+        apply_graphics(&mut settings);
+        settings.save(&options);
+    }
+    GFX_DIRTY.store(true, Ordering::Relaxed);
+}
+
+/// True once after the level changed: the game applies it to its own settings.
+pub fn take_gfx_dirty() -> bool {
+    GFX_DIRTY.swap(false, Ordering::Relaxed)
+}
+
 /// The Indonesian text for an English menu text, or the text itself.
 /// A label with a value (`Opacity|85%`) is translated before the bar.
 pub fn tr(text: &str) -> Cow<'_, str> {
@@ -243,6 +353,7 @@ fn lookup(en: &str) -> Option<&'static str> {
         "Chat" => "Obrolan",
         "Reset" => "Atur ulang",
         "Language" => "Bahasa",
+        "Graphics" => "Grafik",
         "Language: English" => "Bahasa: Inggris",
         "Language: Indonesian" => "Bahasa: Indonesia",
         "Edit controls" => "Atur kontrol",
