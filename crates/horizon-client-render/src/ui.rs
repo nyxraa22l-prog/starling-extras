@@ -74,7 +74,63 @@ pub fn set_menu_background_hook(hook: MenuBackgroundHook) {
         .write()
         .unwrap_or_else(|e| e.into_inner()) = Some(hook);
 }
-/// A glass button: a translucent fill inside a one-pixel light border, corners notched.
+/// A button's spring: where it is between rest (0) and pressed (1), and how fast it moves.
+struct Spring {
+    x: i32,
+    y: i32,
+    pos: f32,
+    vel: f32,
+    at: std::time::Instant,
+}
+thread_local! {
+    static SPRINGS: std::cell::RefCell<Vec<Spring>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+/// How pressed the button at `(x, y)` is, from 0 (at rest) to 1 (pressed); it eases towards
+/// its target and swings back a little past rest when let go.
+fn press_amount(x: f32, y: f32, pressed: bool) -> f32 {
+    let (kx, ky) = (x.round() as i32, y.round() as i32);
+    let now = std::time::Instant::now();
+    SPRINGS.with_borrow_mut(|springs| {
+        springs.retain(|s| now.duration_since(s.at).as_secs_f32() < 2.0);
+        let at = match springs.iter().position(|s| s.x == kx && s.y == ky) {
+            Some(i) => i,
+            None => {
+                springs.push(Spring {
+                    x: kx,
+                    y: ky,
+                    pos: 0.0,
+                    vel: 0.0,
+                    at: now,
+                });
+                springs.len() - 1
+            }
+        };
+        let s = &mut springs[at];
+        let dt = now.duration_since(s.at).as_secs_f32().min(0.033);
+        let target = if pressed { 1.0 } else { 0.0 };
+        s.vel += (220.0 * (target - s.pos) - 20.0 * s.vel) * dt;
+        s.pos += s.vel * dt;
+        s.at = now;
+        s.pos
+    })
+}
+/// The colour a share `t` of the way from `a` to `b`, each channel on its own.
+fn mix_rgba(a: u32, b: u32, t: f32) -> u32 {
+    let ch = |s: u32| {
+        let (p, q) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
+        (p + (q - p) * t).round() as u32
+    };
+    (ch(24) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+/// A glass box: `fill` inside a one-pixel `line` border, corners notched.
+fn glass_box(batch: &mut HudBatch, atlas: &HudAtlas, [x, y, w, h]: [f32; 4], fill: u32, line: u32) {
+    batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, fill);
+    batch.fill(atlas, x + 1.0, y, w - 2.0, 1.0, line);
+    batch.fill(atlas, x + 1.0, y + h - 1.0, w - 2.0, 1.0, line);
+    batch.fill(atlas, x, y + 1.0, 1.0, h - 2.0, line);
+    batch.fill(atlas, x + w - 1.0, y + 1.0, 1.0, h - 2.0, line);
+}
+/// A glass button: it shrinks a little and lights up cyan as it is pressed, then springs back.
 fn glass_button(
     batch: &mut HudBatch,
     atlas: &HudAtlas,
@@ -82,18 +138,50 @@ fn glass_button(
     active: bool,
     hover: bool,
 ) {
+    let amount = if active {
+        press_amount(x, y, hover)
+    } else {
+        0.0
+    };
+    let t = amount.clamp(0.0, 1.0);
     let (fill, line) = if !active {
         (rgba(255, 255, 255, 14), rgba(255, 255, 255, 46))
-    } else if hover {
-        (rgba(103, 232, 249, 72), rgba(103, 232, 249, 235))
     } else {
-        (rgba(255, 255, 255, 30), rgba(255, 255, 255, 112))
+        (
+            mix_rgba(rgba(255, 255, 255, 30), rgba(103, 232, 249, 72), t),
+            mix_rgba(rgba(255, 255, 255, 112), rgba(103, 232, 249, 235), t),
+        )
     };
-    batch.fill(atlas, x + 1.0, y + 1.0, w - 2.0, h - 2.0, fill);
-    batch.fill(atlas, x + 1.0, y, w - 2.0, 1.0, line);
-    batch.fill(atlas, x + 1.0, y + h - 1.0, w - 2.0, 1.0, line);
-    batch.fill(atlas, x, y + 1.0, 1.0, h - 2.0, line);
-    batch.fill(atlas, x + w - 1.0, y + 1.0, 1.0, h - 2.0, line);
+    let inset = (1.2 * amount).clamp(-0.4, 1.6);
+    glass_box(
+        batch,
+        atlas,
+        [x + inset, y + inset, w - inset * 2.0, h - inset * 2.0],
+        fill,
+        line,
+    );
+}
+/// A selected list row: the white outline round black of vanilla, or a cyan glass outline.
+pub fn selection(batch: &mut HudBatch, atlas: &HudAtlas, x: f32, y: f32, w: f32, h: f32) {
+    if GLASS_BUTTONS.load(std::sync::atomic::Ordering::Relaxed) {
+        glass_box(
+            batch,
+            atlas,
+            [x, y, w, h],
+            rgba(103, 232, 249, 34),
+            rgba(103, 232, 249, 235),
+        );
+    } else {
+        batch.fill(atlas, x, y, w, h, u32::MAX);
+        batch.fill(
+            atlas,
+            x + 1.0,
+            y + 1.0,
+            w - 2.0,
+            h - 2.0,
+            rgba(0, 0, 0, 255),
+        );
+    }
 }
 
 fn load_skin(root: &Path) {
@@ -745,17 +833,41 @@ pub fn slider_ext(
         crate::widgets::target_as([x, y, w, 20.0], kind);
     }
     let (track, handle) = slider_sprites_ext(hover, active, focused, can_change_value, dragging);
-    nine_slice(batch, atlas, track, x, y, w, 20.0, u32::MAX);
-    nine_slice(
-        batch,
-        atlas,
-        handle,
-        x + (value.clamp(0.0, 1.0) * (w - 8.0)).floor(),
-        y,
-        8.0,
-        20.0,
-        u32::MAX,
-    );
+    if GLASS_BUTTONS.load(std::sync::atomic::Ordering::Relaxed) {
+        let lit = active && (hover || can_change_value || dragging);
+        glass_box(
+            batch,
+            atlas,
+            [x, y, w, 20.0],
+            rgba(255, 255, 255, 18),
+            if dragging {
+                rgba(103, 232, 249, 235)
+            } else {
+                rgba(255, 255, 255, 90)
+            },
+        );
+        let hx = x + (value.clamp(0.0, 1.0) * (w - 8.0)).floor();
+        let grow = if lit { 1.0 } else { 0.0 };
+        glass_box(
+            batch,
+            atlas,
+            [hx - grow, y - grow, 8.0 + grow * 2.0, 20.0 + grow * 2.0],
+            rgba(103, 232, 249, if lit { 200 } else { 120 }),
+            rgba(103, 232, 249, 255),
+        );
+    } else {
+        nine_slice(batch, atlas, track, x, y, w, 20.0, u32::MAX);
+        nine_slice(
+            batch,
+            atlas,
+            handle,
+            x + (value.clamp(0.0, 1.0) * (w - 8.0)).floor(),
+            y,
+            8.0,
+            20.0,
+            u32::MAX,
+        );
+    }
     let color = if active {
         u32::MAX
     } else {
@@ -1723,7 +1835,19 @@ impl EditBox {
             )
             .focused(self.focused)
         });
-        if self.bordered {
+        if self.bordered && GLASS_BUTTONS.load(std::sync::atomic::Ordering::Relaxed) {
+            glass_box(
+                batch,
+                atlas,
+                [self.x, self.y, self.width, self.height],
+                rgba(4, 8, 24, 150),
+                if self.focused {
+                    rgba(103, 232, 249, 235)
+                } else {
+                    rgba(255, 255, 255, 90)
+                },
+            );
+        } else if self.bordered {
             let sprite = if self.focused {
                 "gui/sprites/widget/text_field_highlighted"
             } else {

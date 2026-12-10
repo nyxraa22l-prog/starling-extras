@@ -271,160 +271,162 @@ pub fn draw_logo(ui: &mut Ui<'_>, x: f32, y: f32, width: f32) {
     });
 }
 
-/// A ridge of mountains: `(x, y)` pairs as fractions of the screen width and height.
+/// A ridge of mountains: `(x, rise)` pairs, `x` a fraction of the screen width and `rise` how far
+/// the ridge stands above the horizon, as a fraction of the screen height (negative is above).
 const FAR: &[(f32, f32)] = &[
-    (0.0, 0.50),
-    (0.07, 0.41),
-    (0.14, 0.47),
-    (0.23, 0.33),
-    (0.30, 0.44),
-    (0.39, 0.36),
-    (0.47, 0.47),
-    (0.56, 0.31),
-    (0.65, 0.43),
-    (0.73, 0.38),
-    (0.82, 0.48),
-    (0.91, 0.37),
-    (1.0, 0.46),
+    (0.0, -0.03),
+    (0.05, -0.07),
+    (0.10, -0.04),
+    (0.17, -0.09),
+    (0.23, -0.05),
+    (0.31, -0.08),
+    (0.37, -0.04),
+    (0.45, -0.10),
+    (0.52, -0.05),
+    (0.60, -0.08),
+    (0.67, -0.04),
+    (0.75, -0.09),
+    (0.82, -0.05),
+    (0.90, -0.07),
+    (1.0, -0.03),
 ];
 const MID: &[(f32, f32)] = &[
-    (0.0, 0.64),
-    (0.09, 0.53),
-    (0.18, 0.61),
-    (0.29, 0.47),
-    (0.37, 0.59),
-    (0.46, 0.52),
-    (0.57, 0.63),
-    (0.67, 0.49),
-    (0.76, 0.59),
-    (0.87, 0.51),
-    (1.0, 0.62),
+    (0.0, -0.015),
+    (0.07, -0.045),
+    (0.14, -0.02),
+    (0.22, -0.05),
+    (0.30, -0.02),
+    (0.39, -0.045),
+    (0.47, -0.015),
+    (0.56, -0.05),
+    (0.64, -0.02),
+    (0.72, -0.045),
+    (0.80, -0.015),
+    (0.90, -0.04),
+    (1.0, -0.01),
 ];
 const NEAR: &[(f32, f32)] = &[
-    (0.0, 0.84),
-    (0.11, 0.75),
-    (0.24, 0.82),
-    (0.39, 0.71),
-    (0.54, 0.82),
-    (0.69, 0.73),
-    (0.84, 0.82),
-    (1.0, 0.75),
+    (0.0, 0.0),
+    (0.10, -0.02),
+    (0.20, 0.0),
+    (0.30, -0.025),
+    (0.42, 0.005),
+    (0.55, -0.02),
+    (0.66, 0.0),
+    (0.78, -0.03),
+    (0.90, 0.0),
+    (1.0, -0.015),
 ];
 
-/// The aurora's colours, one after the other, round and round.
-const AURORA: [u32; 4] = [0x22D3EE, 0x5CFFB0, 0xA78BFA, 0xF472B6];
+/// The aurora's colours, one after the other, round and round: it starts green.
+const AURORA: [u32; 4] = [0x2BE8C0, 0x22D3EE, 0xA78BFA, 0xF472B6];
 
-/// The ridge's height at `x` dp, by the straight line between its two points.
-fn ridge_y(ridge: &[(f32, f32)], x: f32, w: f32, h: f32) -> f32 {
-    let u = (x / w).clamp(0.0, 1.0);
-    for pair in ridge.windows(2) {
-        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-        if u <= x1 {
-            let f = ((u - x0) / (x1 - x0)).clamp(0.0, 1.0);
-            return (y0 + (y1 - y0) * f) * h;
-        }
-    }
-    ridge.last().map_or(h, |p| p.1 * h)
-}
-
-/// A layer of mountains: a soft haze along the ridge, then the dark body.
-fn draw_ridge(ui: &mut Ui<'_>, ridge: &[(f32, f32)], rgb: u32, haze: u8) {
+/// A layer of mountains standing on the horizon `horizon` dp down, dark to the bottom of the screen.
+fn draw_ridge(ui: &mut Ui<'_>, ridge: &[(f32, f32)], horizon: f32, rgb: u32) {
     let (w, h) = (ui.w, ui.h);
-    if haze > 0 {
-        let step = 12.0;
-        let mut x = 0.0;
-        while x < w {
-            let low = ridge_y(ridge, x, w, h).max(ridge_y(ridge, x + step, w, h));
-            ui.fill_v(
-                x,
-                low - 16.0,
-                step,
-                18.0,
-                color::hex(rgb, 0),
-                color::hex(rgb, haze),
-            );
-            x += step;
-        }
-    }
     for pair in ridge.windows(2) {
-        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+        let ((x0, r0), (x1, r1)) = (pair[0], pair[1]);
         ui.fill_poly(
-            [[x0 * w, y0 * h], [x1 * w, y1 * h], [x1 * w, h], [x0 * w, h]],
+            [
+                [x0 * w, horizon + r0 * h],
+                [x1 * w, horizon + r1 * h],
+                [x1 * w, h],
+                [x0 * w, h],
+            ],
             color::hex(rgb, 255),
         );
     }
 }
 
-/// The night sky, all drawn by code: a deep gradient, stars, soft aurora that glows and fades
-/// in changing colours between three layers of mountains. It covers the whole screen.
+/// The night sky, all drawn by code: black and starry, a bright aurora on the horizon with rays
+/// that fade upwards, and small mountains in front of it. It covers the whole screen.
 pub fn draw_sky(ui: &mut Ui<'_>, t: f32) {
     let (w, h) = (ui.w, ui.h);
-    let strips = 20;
-    for i in 0..strips {
-        let u = i as f32 / (strips - 1) as f32;
-        let rgb = mix(0x04061A, 0x16205A, u * u);
-        let y0 = h * i as f32 / strips as f32;
-        ui.fill(0.0, y0, w, h / strips as f32 + 0.6, color::hex(rgb, 255));
-    }
+    let horizon = h * 0.72;
+    ui.fill_v(
+        0.0,
+        0.0,
+        w,
+        horizon + 1.0,
+        color::hex(0x010208, 255),
+        color::hex(0x03101A, 255),
+    );
+    ui.fill(0.0, horizon, w, h - horizon, color::hex(0x010305, 255));
     let mut seed: u32 = 0x9E37_79B9;
-    for i in 0..40 {
+    for i in 0..70 {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let sx = (seed >> 8) as f32 / 16_777_216.0 * w;
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        let sy = (seed >> 8) as f32 / 16_777_216.0 * h * 0.55;
+        let sy = (seed >> 8) as f32 / 16_777_216.0 * horizon * 0.9;
         let twinkle = 0.5 + 0.5 * (t * (0.8 + (i % 5) as f32 * 0.3) + i as f32).sin();
-        let size = if i % 7 == 0 { 2.2 } else { 1.3 };
-        let rgb = match i % 3 {
-            0 => 0x67E8F9,
-            1 => 0xA78BFA,
-            _ => 0xFFFFFF,
-        };
+        let size = if i % 9 == 0 { 2.2 } else { 1.2 };
+        let rgb = if i % 4 == 0 { 0x9BF6FF } else { 0xFFFFFF };
         ui.fill(
             sx,
             sy,
             size,
             size,
-            color::hex(rgb, (50.0 + 150.0 * twinkle) as u8),
+            color::hex(rgb, (60.0 + 170.0 * twinkle) as u8),
         );
     }
-    // Aurora: (centre, half height, glow seconds, colour seconds, phase), as fractions of h.
-    let bands = [
-        (0.30, 0.20, 10.0, 40.0, 0.0),
-        (0.44, 0.18, 12.0, 48.0, 1.7),
-        (0.18, 0.14, 9.0, 36.0, 3.1),
-    ];
+    // The aurora glows and fades, and its colour moves on from green to cyan, purple and pink.
     let still = t == 0.0;
-    let step = 12.0;
-    for (centre, half, glow, cycle, phase) in bands {
-        // How bright the band is now: it glows and fades, each in its own time.
-        let pulse = if still {
-            0.6
+    let pulse = if still {
+        0.85
+    } else {
+        0.45 + 0.55 * (0.5 - 0.5 * (t * std::f32::consts::TAU / 11.0).cos())
+    };
+    let pos = (t / 45.0 * 4.0).rem_euclid(4.0);
+    let i = pos.floor() as usize % 4;
+    let rgb = mix(AURORA[i], AURORA[(i + 1) % 4], pos.fract());
+    let glow = h * 0.5;
+    ui.fill_v(
+        0.0,
+        horizon - glow,
+        w,
+        glow,
+        color::hex(rgb, 0),
+        color::hex(rgb, (110.0 * pulse) as u8),
+    );
+    let band = h * 0.08;
+    ui.fill_v(
+        0.0,
+        horizon - band,
+        w,
+        band + 1.0,
+        color::hex(rgb, 0),
+        color::hex(rgb, (210.0 * pulse) as u8),
+    );
+    // Rays: thin bars standing on the horizon, each its own height, flickering on its own.
+    let step = 7.0;
+    let mut x = 0.0;
+    let mut n = 0u32;
+    while x < w {
+        let k = n.wrapping_mul(2_654_435_761) >> 8;
+        let base = 0.10 + (k % 100) as f32 / 100.0 * 0.32;
+        let flicker = if still {
+            0.8
         } else {
-            0.5 - 0.5 * (t * std::f32::consts::TAU / glow + phase).cos()
+            0.7 + 0.3 * (t * 0.5 + n as f32 * 1.7).sin()
         };
-        let strength = 0.10 + 0.90 * pulse;
-        // The colour moves on one step at a time, blending from one to the next.
-        let pos = (t / cycle * 4.0 + phase).rem_euclid(4.0);
-        let i = pos.floor() as usize % 4;
-        let rgb = mix(AURORA[i], AURORA[(i + 1) % 4], pos.fract());
-        let mut x = 0.0;
-        while x < w {
-            let mx = x + step * 0.5;
-            let shape = (mx * 0.013 + phase).sin() * 9.0 + (mx * 0.031 + phase * 2.0).sin() * 4.0;
-            let drift = (t * 0.12 + mx * 0.006 + phase).sin() * 4.0;
-            let y = h * centre + shape + drift;
-            let reach = h * half * (0.8 + 0.2 * (mx * 0.02 + phase).sin());
-            let along = 0.65 + 0.35 * (mx * 0.011 + phase * 1.3).sin();
-            let a = (78.0 * strength * along) as u8;
-            let (clear, glow_top) = (color::hex(rgb, 0), color::hex(rgb, a));
-            ui.fill_v(x, y - reach, step, reach, clear, glow_top);
-            ui.fill_v(x, y, step, reach, glow_top, clear);
-            x += step;
-        }
+        let height = h * base * flicker;
+        let width = [3.0, 4.0, 5.0][(k % 3) as usize];
+        let alpha = ((70 + k % 60) as f32 * pulse) as u8;
+        ui.fill_v(
+            x,
+            horizon - height,
+            width,
+            height,
+            color::hex(rgb, 0),
+            color::hex(rgb, alpha),
+        );
+        x += step;
+        n += 1;
     }
-    draw_ridge(ui, FAR, 0x111A42, 90);
-    draw_ridge(ui, MID, 0x0A1030, 70);
-    draw_ridge(ui, NEAR, 0x050818, 0);
+    // Small mountains in front, lit a little by the aurora's colour.
+    draw_ridge(ui, FAR, horizon, mix(0x02060A, rgb, 0.30));
+    draw_ridge(ui, MID, horizon, mix(0x02060A, rgb, 0.10));
+    draw_ridge(ui, NEAR, horizon, 0x010305);
 }
 
 /// Seconds the press of a button plays.

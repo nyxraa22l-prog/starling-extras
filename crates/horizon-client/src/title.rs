@@ -2679,14 +2679,24 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     }
                     // extractSelection: white once the list has focus.
                     if *selected == Some(i) {
-                        batch.fill(atlas, x - 2.0, y - 2.0, ROW_WIDTH, ROW_HEIGHT, u32::MAX);
+                        crate::ui::selection(
+                            batch,
+                            atlas,
+                            x - 2.0,
+                            y - 2.0,
+                            ROW_WIDTH,
+                            ROW_HEIGHT,
+                        );
+                    } else if crate::lumi_title::enabled()
+                        && hovered.is_some_and(|(r, _)| r == row)
+                    {
                         batch.fill(
                             atlas,
-                            x - 1.0,
-                            y - 1.0,
-                            ROW_WIDTH - 2.0,
-                            ROW_HEIGHT - 2.0,
-                            rgba(0, 0, 0, 255),
+                            x - 2.0,
+                            y - 2.0,
+                            ROW_WIDTH,
+                            ROW_HEIGHT,
+                            rgba(255, 255, 255, 22),
                         );
                     }
                     batch.text(atlas, &world.name, x + 35.0, y + 1.0, u32::MAX, true);

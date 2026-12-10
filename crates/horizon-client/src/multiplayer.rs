@@ -1096,15 +1096,7 @@ impl Screen {
                     // extractSelection: a white outline round black (the list
                     // has focus once a row is clicked).
                     if index.is_some() && *selected == index {
-                        batch.fill(atlas, left, y, ROW_WIDTH, ROW_HEIGHT, u32::MAX);
-                        batch.fill(
-                            atlas,
-                            left + 1.0,
-                            y + 1.0,
-                            ROW_WIDTH - 2.0,
-                            ROW_HEIGHT - 2.0,
-                            rgba(0, 0, 0, 255),
-                        );
+                        crate::ui::selection(batch, atlas, left, y, ROW_WIDTH, ROW_HEIGHT);
                     }
                     // Entry content: 2 pixels in from the row.
                     let (cx, cy) = (left + 2.0, y + 2.0);
