@@ -37,6 +37,7 @@ pub mod android_control_text;
 pub mod android_control_theme;
 pub mod android_control_ui;
 pub mod android_mod_cfg;
+pub mod lumi_logo;
 pub mod lumi_title;
 pub mod beehive;
 pub mod benchmark;

@@ -343,6 +343,8 @@ fn lookup(en: &str) -> Option<&'static str> {
         "Buttons" => "Tombol",
         "Advanced" => "Lanjutan",
         "Mods" => "Mod",
+        "All" => "Semua",
+        "Some changes apply after the game restarts." => "Sebagian perubahan berlaku setelah game dimulai ulang.",
         "Back" => "Kembali",
         "Cancel" => "Batal",
         "Copy" => "Salin",
@@ -495,3 +497,103 @@ fn lookup(en: &str) -> Option<&'static str> {
 
 /// Kept for the old "edit HUD" action; the HUD is moved from the Mods tab now.
 pub fn command(_name: &str) {}
+
+/// A mod that comes with the APK: its id in `horizon-mods.txt`, its name, and its category
+/// (1 Info, 2 Visual, 3 Gameplay).
+pub const BUNDLED: [(&str, &str, u8); 16] = [
+    ("jade", "Jade", 1),
+    ("appleskin", "AppleSkin", 1),
+    ("armorhud", "ArmorHUD", 1),
+    ("smartf3", "SmartF3", 1),
+    ("customhud", "CustomHUD", 1),
+    ("recipes", "Recipes", 1),
+    ("zoom", "Zoom", 2),
+    ("freelook", "Freelook", 2),
+    ("freecam_plus", "Freecam+", 2),
+    ("visuality_horizon", "Visuality", 2),
+    ("cinematic_interactions", "Cinematic", 2),
+    ("eatinganimation", "EatingAnimation", 2),
+    ("punchy", "Punchy", 3),
+    ("veinminer", "VeinMiner", 3),
+    ("liteminer", "LiteMiner", 3),
+    ("rightharvest", "RightHarvest", 3),
+];
+
+/// The category chips of the Mods tab: 0 all, 1 Info, 2 Visual, 3 Gameplay, 4 the HUD boxes.
+pub const CHIPS: [&str; 5] = ["All", "Info", "Visual", "Gameplay", "HUD"];
+
+thread_local! {
+    static CHIP: Cell<usize> = const { Cell::new(0) };
+    static BUNDLED_ON: RefCell<(Option<Instant>, Vec<bool>)> =
+        const { RefCell::new((None, Vec::new())) };
+}
+
+/// The category chip that is selected.
+pub fn chip() -> usize {
+    CHIP.with(Cell::get)
+}
+
+pub fn set_chip(k: usize) {
+    CHIP.with(|c| c.set(k.min(CHIPS.len() - 1)));
+}
+
+/// What the Mods tab lists for the selected chip: `(true, i)` is a HUD box, `(false, i)` a bundled mod.
+pub fn entries() -> Vec<(bool, usize)> {
+    let chip = chip();
+    let mut out = Vec::new();
+    for (i, (_, _, cat)) in BUNDLED.iter().enumerate() {
+        if chip == 0 || chip == *cat as usize {
+            out.push((false, i));
+        }
+    }
+    if chip == 0 || chip == 4 {
+        out.extend((0..N).map(|i| (true, i)));
+    }
+    out
+}
+
+fn bundled_dir() -> PathBuf {
+    crate::logging::player_dir()
+}
+
+/// Whether bundled mod `i` is on in `horizon-mods.txt` (re-read at most every half second).
+pub fn bundled_is_on(i: usize) -> bool {
+    BUNDLED_ON.with_borrow_mut(|c| {
+        if c.0.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+            let list = crate::mod_list::ModList::load(&bundled_dir());
+            c.1 = BUNDLED
+                .iter()
+                .map(|(id, _, _)| list.enabled.contains(*id))
+                .collect();
+            c.0 = Some(Instant::now());
+        }
+        c.1.get(i).copied().unwrap_or(false)
+    })
+}
+
+/// Flips bundled mod `i`; the game picks the change up when it starts again.
+pub fn bundled_toggle(i: usize) {
+    let Some((id, _, _)) = BUNDLED.get(i).copied() else {
+        return;
+    };
+    let dir = bundled_dir();
+    let mut list = crate::mod_list::ModList::load(&dir);
+    if list.enabled.remove(id) {
+        list.disabled.insert(id.to_owned());
+    } else {
+        list.disabled.remove(id);
+        list.enabled.insert(id.to_owned());
+    }
+    list.save(&dir);
+    BUNDLED_ON.with_borrow_mut(|c| c.0 = None);
+}
+
+/// How many entries of the Mods tab are on: `(on, all)`.
+pub fn counts() -> (usize, usize) {
+    let all = entries();
+    let on = all
+        .iter()
+        .filter(|(hud, i)| if *hud { is_on(*i) } else { bundled_is_on(*i) })
+        .count();
+    (on, all.len())
+}

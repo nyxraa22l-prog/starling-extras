@@ -82,7 +82,6 @@ BUILTIN_NATIVE_MODS = (
     "recipes",
     "smartf3",
     "freecam_plus",
-    "connected_textures",
     "armorhud",
     "jade",
     "appleskin",
@@ -90,13 +89,11 @@ BUILTIN_NATIVE_MODS = (
     "punchy",
     "freelook",
     "cinematic_interactions",
-    "firstpersonmodel",
     "eatinganimation",
     "veinminer",
     "liteminer",
     "rightharvest",
     "customhud",
-    "carryblock",
 )
 
 

@@ -3,118 +3,6 @@
 //! for the layout and in dp for the drawing.
 use crate::android_control_theme::{Face, Ui, color};
 
-/// The LumiNyx logo traced from its artwork: shapes made of rings, in a 1000-wide box.
-pub const LOGO_H: f32 = 589.4;
-pub const LOGO_SHAPES: &[&[&[[f32; 2]]]] = &[
-    &[&[
-        [716.3, 344.4],
-        [663.4, 375.3],
-        [598.2, 408.4],
-        [496.7, 450.3],
-        [623.6, 587.2],
-        [628.0, 581.7],
-    ]],
-    &[&[
-        [868.7, 153.4],
-        [820.1, 203.1],
-        [774.8, 238.4],
-        [734.0, 266.0],
-        [634.7, 323.4],
-        [554.1, 362.0],
-        [439.3, 407.3],
-        [311.3, 447.0],
-        [170.0, 482.3],
-        [13.2, 515.5],
-        [53.0, 517.7],
-        [123.6, 516.6],
-        [183.2, 511.0],
-        [256.1, 500.0],
-        [330.0, 484.5],
-        [413.9, 462.5],
-        [487.9, 438.2],
-        [554.1, 411.7],
-        [630.2, 375.3],
-        [670.0, 353.2],
-        [718.5, 322.3],
-        [762.7, 289.2],
-        [814.6, 239.5],
-        [834.4, 215.2],
-        [855.4, 183.2],
-    ]],
-    &[&[
-        [555.2, 341.1],
-        [453.6, 241.7],
-        [365.3, 164.5],
-        [334.4, 146.8],
-        [300.2, 138.0],
-        [262.7, 139.1],
-        [170.0, 325.6],
-        [102.6, 473.5],
-        [272.6, 433.8],
-        [341.1, 272.6],
-        [452.5, 383.0],
-        [521.0, 357.6],
-    ]],
-    &[&[
-        [803.5, 24.3],
-        [676.6, 23.2],
-        [603.8, 195.4],
-        [496.7, 88.3],
-        [471.3, 68.4],
-        [440.4, 50.8],
-        [404.0, 38.6],
-        [367.5, 34.2],
-        [327.8, 36.4],
-        [273.7, 48.6],
-        [230.7, 64.0],
-        [187.6, 85.0],
-        [138.0, 115.9],
-        [110.4, 136.9],
-        [64.0, 181.0],
-        [45.3, 203.1],
-        [17.7, 243.9],
-        [0.0, 282.6],
-        [22.1, 250.6],
-        [60.7, 208.6],
-        [98.2, 176.6],
-        [139.1, 149.0],
-        [177.7, 129.1],
-        [224.1, 112.6],
-        [267.1, 104.9],
-        [304.6, 104.9],
-        [330.0, 109.3],
-        [356.5, 118.1],
-        [401.8, 145.7],
-        [447.0, 185.4],
-        [589.4, 322.3],
-        [651.2, 290.3],
-        [727.4, 246.1],
-    ]],
-    &[&[
-        [902.9, 1.1],
-        [894.0, 43.0],
-        [883.0, 69.5],
-        [874.2, 78.4],
-        [856.5, 87.2],
-        [806.8, 98.2],
-        [855.4, 108.2],
-        [873.1, 117.0],
-        [883.0, 126.9],
-        [892.9, 149.0],
-        [902.9, 196.5],
-        [909.5, 156.7],
-        [921.6, 126.9],
-        [931.6, 117.0],
-        [945.9, 109.3],
-        [968.0, 102.6],
-        [997.8, 98.2],
-        [948.1, 87.2],
-        [931.6, 79.5],
-        [922.7, 71.7],
-        [909.5, 40.8],
-    ]],
-];
-
 /// Whether the title uses this look: on a phone only.
 pub fn enabled() -> bool {
     let on = cfg!(target_os = "android");
@@ -206,69 +94,53 @@ fn logo_color(u: f32) -> u32 {
     }
 }
 
-type LogoSpan = (f32, f32, f32, f32, u32);
-
-thread_local! {
-    /// The logo's spans for one width and step, worked out once.
-    static LOGO: std::cell::RefCell<Option<(u32, u32, Vec<LogoSpan>)>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// The spans `(x, y, length, height, rgb)` that fill the logo `width` dp wide, `step` dp per row.
-fn build_logo(width: f32, step: f32) -> Vec<LogoSpan> {
-    let k = width / 1000.0;
-    let mut out = Vec::new();
-    for shape in LOGO_SHAPES {
-        let (mut top, mut bottom) = (f32::MAX, f32::MIN);
-        for ring in *shape {
-            for p in *ring {
-                top = top.min(p[1]);
-                bottom = bottom.max(p[1]);
+/// Runs of the logo's pixel grid at `alpha`, `width` dp wide; spans near `band` (0 left to 1
+/// right, below -5 for none) turn toward white, so a shimmer stays inside the logo's shape.
+fn draw_runs(
+    ui: &mut Ui<'_>,
+    (x, y, width): (f32, f32, f32),
+    (runs, gw, gh): (&[(u16, u16, u16, u32)], u16, u16),
+    alpha: f32,
+    band: f32,
+) {
+    let px = width / gw as f32;
+    for &(rx, ry, len, c) in runs {
+        let a = ((c >> 24) as f32 * alpha.clamp(0.0, 1.0)) as u8;
+        let mut rgb = c & 0x00FF_FFFF;
+        if band > -5.0 {
+            let d =
+                (rx as f32 + len as f32 * 0.5) / gw as f32 * 0.85 + ry as f32 / gh as f32 * 0.15;
+            let glow = (1.0 - (d - band).abs() / 0.16).max(0.0);
+            if glow > 0.0 {
+                rgb = mix(rgb, 0xFFFFFF, glow * 0.85);
             }
         }
-        let mut row = top * k + step * 0.5;
-        while row < bottom * k {
-            let yy = row / k;
-            let mut cuts: Vec<f32> = Vec::new();
-            for ring in *shape {
-                let n = ring.len();
-                for i in 0..n {
-                    let (a, b) = (ring[i], ring[(i + 1) % n]);
-                    if (a[1] <= yy) != (b[1] <= yy) {
-                        cuts.push(a[0] + (yy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
-                    }
-                }
-            }
-            cuts.sort_by(f32::total_cmp);
-            for pair in cuts.chunks_exact(2) {
-                let (mut sx, ex) = (pair[0] * k, pair[1] * k);
-                while sx < ex {
-                    let len = (ex - sx).min(5.0);
-                    let u = ((sx + len * 0.5) / width) * 0.7 + (row / (LOGO_H * k)) * 0.3;
-                    out.push((sx, row, len, step, logo_color(u)));
-                    sx += len;
-                }
-            }
-            row += step;
-        }
+        ui.fill(
+            x + rx as f32 * px,
+            y + ry as f32 * px,
+            len as f32 * px + 0.3,
+            px + 0.3,
+            color::hex(rgb, a),
+        );
     }
-    out
 }
 
-/// Fills the traced logo with its left edge at `x`, its top at `y` and `width` dp wide.
+/// The logo for the menu card: its left edge at `x`, its top at `y`, `width` dp wide, with a
+/// white sweep crossing it now and then.
 pub fn draw_logo(ui: &mut Ui<'_>, x: f32, y: f32, width: f32) {
-    let step = (1.0 / ui.density).max(0.4);
-    let key = (width.to_bits(), step.to_bits());
-    LOGO.with_borrow_mut(|cache| {
-        if cache.as_ref().is_none_or(|(a, b, _)| (*a, *b) != key) {
-            *cache = Some((key.0, key.1, build_logo(width, step)));
-        }
-        if let Some((_, _, spans)) = cache.as_ref() {
-            for &(sx, sy, len, h, rgb) in spans {
-                ui.fill(x + sx, y + sy, len + 0.3, h + 0.3, color::hex(rgb, 255));
-            }
-        }
-    });
+    use crate::lumi_logo::{SMALL, SMALL_H, SMALL_W};
+    let t = time();
+    let band = if t > 0.0 {
+        (t % 6.0) / 1.4 * 1.5 - 0.35
+    } else {
+        -9.0
+    };
+    draw_runs(ui, (x, y, width), (SMALL, SMALL_W, SMALL_H), 1.0, band);
+}
+
+/// The logo's height in dp for `width` dp, at the menu card's resolution.
+pub fn logo_height(width: f32) -> f32 {
+    width * crate::lumi_logo::SMALL_H as f32 / crate::lumi_logo::SMALL_W as f32
 }
 
 /// A ridge of mountains: `(x, rise)` pairs, `x` a fraction of the screen width and `rise` how far
@@ -489,8 +361,8 @@ pub fn draw_card(ui: &mut Ui<'_>, w: f32, h: f32) {
     let (cx, cy, cw, ch) = (c[0] * k, c[1] * k, c[2] * k, c[3] * k);
     ui.rounded(cx, cy, cw, ch, 16.0, color::hex(0xFFFFFF, 20));
     ui.border(cx, cy, cw, ch, 16.0, color::hex(0xFFFFFF, 56));
-    let logo_w = 40.0;
-    draw_logo(ui, cx + 14.0, cy + 12.0, logo_w);
+    let logo_w = 34.0;
+    draw_logo(ui, cx + 14.0, cy + 10.0, logo_w);
     // The name in the logo's gradient, with a thin line of the same under it.
     let (name, size) = ("LumiNyx", 22.0);
     let tx = cx + 14.0 + logo_w + 12.0;
@@ -644,4 +516,154 @@ pub fn draw_gfx_pill(
         color::hex(0x9BF6FF, 255),
         label,
     );
+}
+
+/// The loading screen: the logo fades in under a white sweep with two cyan rings spreading
+/// behind it, then the name, an underline that draws itself, "CLIENT" and a small moving bar.
+pub fn draw_boot(atlas: &crate::hud::HudAtlas, batch: &mut crate::hud::HudBatch) {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let still = crate::android_control_theme::motion::launcher_animations_disabled();
+    let t = if still {
+        10.0
+    } else {
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f32()
+    };
+    let ramp = |from: f32, len: f32| ((t - from) / len).clamp(0.0, 1.0);
+    let fade_in = |t: f32| (t / 0.8).clamp(0.0, 1.0);
+    let mut ui = Ui::mobile(atlas, batch, (-1.0, -1.0));
+    let (w, h) = (ui.w, ui.h);
+    ui.fill(0.0, 0.0, w, h, color::hex(0x000000, 255));
+    let logo_w = (h * 0.3).min(w * 0.3).clamp(60.0, 150.0);
+    let logo_h = logo_w * crate::lumi_logo::LARGE_H as f32 / crate::lumi_logo::LARGE_W as f32;
+    let total = logo_h + 14.0 + 30.0 + 8.0 + 16.0 + 18.0 + 4.0;
+    let top = ((h - total) / 2.0).max(4.0);
+    let cx = w / 2.0;
+    let (lx, ly) = (cx - logo_w / 2.0, top);
+    let (mx, my) = (cx, ly + logo_h / 2.0);
+
+    // Two rings spreading out from behind the logo, one after the other.
+    if !still {
+        for i in 0..2 {
+            let phase = (t * 0.45 + i as f32 * 0.5).fract();
+            let r = logo_w * 0.45 + phase * logo_w * 1.3;
+            let fade = (1.0 - phase) * 0.4 * ramp(0.2, 0.6);
+            ui.border(
+                mx - r,
+                my - r,
+                r * 2.0,
+                r * 2.0,
+                r,
+                color::hex(0x22D3EE, (fade * 255.0) as u8),
+            );
+        }
+    }
+
+    // A soft glow breathing behind the logo.
+    if !still {
+        let pulse = 0.6 + 0.4 * (t * 2.0).sin();
+        for k in 0..4 {
+            let r = logo_w * (0.5 + k as f32 * 0.16);
+            ui.rounded(
+                mx - r,
+                my - r,
+                r * 2.0,
+                r * 2.0,
+                r,
+                color::hex(0x1E88FF, (fade_in(t) * pulse * 9.0) as u8),
+            );
+        }
+    }
+
+    // The logo, with the sweep crossing it once in a while.
+    let fade = crate::android_control_theme::motion::ease_out_cubic(ramp(0.0, 0.8));
+    let sweep = if still {
+        -1.0
+    } else {
+        ((t - 0.7) % 2.2) / 1.1 * 1.5 - 0.35
+    };
+    {
+        use crate::lumi_logo::{LARGE, LARGE_H, LARGE_W};
+        draw_runs(
+            &mut ui,
+            (lx, ly, logo_w),
+            (LARGE, LARGE_W, LARGE_H),
+            fade,
+            sweep,
+        );
+    }
+
+    // The name, letter by letter in the logo's gradient.
+    let (name, size) = ("LumiNyx", 26.0);
+    let ty = ly + logo_h + 14.0;
+    let total_w = ui.measure(Face::SemiBold, size, name).max(1.0);
+    let mut px = cx - total_w / 2.0;
+    let start = px;
+    for (i, letter) in name.chars().enumerate() {
+        let part = letter.to_string();
+        let cw = ui.measure(Face::SemiBold, size, &part);
+        let u = (px - start + cw * 0.5) / total_w;
+        let al = ramp(0.5 + i as f32 * 0.07, 0.35);
+        ui.text(
+            Face::SemiBold,
+            size,
+            px,
+            ty + (1.0 - al) * 6.0,
+            color::hex(logo_color(u), (al * 255.0) as u8),
+            &part,
+        );
+        px += cw;
+    }
+
+    // The underline draws itself from the middle.
+    let line_w = total_w * crate::android_control_theme::motion::ease_out_cubic(ramp(1.1, 0.7));
+    let pieces = 14;
+    let ly2 = ty + 30.0 + 2.0;
+    for i in 0..pieces {
+        let x0 = start + total_w * i as f32 / pieces as f32;
+        let (a, b) = (cx - line_w / 2.0, cx + line_w / 2.0);
+        let (s, e) = (x0.max(a), (x0 + total_w / pieces as f32 + 0.3).min(b));
+        if e > s {
+            let u = (i as f32 + 0.5) / pieces as f32;
+            ui.fill(s, ly2, e - s, 1.5, color::hex(logo_color(u), 255));
+        }
+    }
+
+    // "CLIENT" fades in.
+    let ca = ramp(1.5, 0.5);
+    ui.text_centered(
+        Face::Regular,
+        10.0,
+        cx,
+        ly2 + 6.0,
+        color::hex(0x9FB0D8, (ca * 255.0) as u8),
+        "CLIENT",
+    );
+
+    // A short bar sliding to and fro.
+    let (bw, bh) = (90.0, 3.0);
+    let by = ly2 + 6.0 + 10.0 + 14.0;
+    let ba = ramp(1.7, 0.4);
+    ui.rounded(
+        cx - bw / 2.0,
+        by,
+        bw,
+        bh,
+        bh / 2.0,
+        color::hex(0xFFFFFF, (ba * 40.0) as u8),
+    );
+    let pw = bw * 0.35;
+    let ping = ((t * 0.9).fract() * 2.0 - 1.0).abs();
+    let ping = 1.0 - ping;
+    ui.rounded(
+        cx - bw / 2.0 + (bw - pw) * ping,
+        by,
+        pw,
+        bh,
+        bh / 2.0,
+        color::hex(0x22D3EE, (ba * 255.0) as u8),
+    );
+    ui.finish();
 }

@@ -1745,10 +1745,16 @@ fn mods_card(cx: f32, y: f32, cw: f32, i: usize) -> [f32; 4] {
     let half = (cw - 8.0) * 0.5;
     [
         cx + (i % 2) as f32 * (half + 8.0),
-        y + 38.0 + (i / 2) as f32 * 38.0,
+        y + 80.0 + (i / 2) as f32 * 38.0,
         half,
         34.0,
     ]
+}
+
+/// A category chip under the Mods buttons: five across.
+fn mods_chip(cx: f32, y: f32, cw: f32, k: usize) -> [f32; 4] {
+    let w = (cw - 16.0) / 5.0;
+    [cx + k as f32 * (w + 4.0), y + 36.0, w, 22.0]
 }
 
 /// The rectangles of a mod's position panel.
@@ -3053,8 +3059,22 @@ impl TouchUi {
                         cfg::cycle_gfx();
                         return Some(InGameMenuAction::EditHud);
                     }
-                    for i in 0..cfg::FEATURES.len() {
-                        let card = mods_card(cx, body_y, cw, i);
+                    for k in 0..cfg::CHIPS.len() {
+                        if inside(mods_chip(cx, body_y, cw, k)) {
+                            cfg::set_chip(k);
+                            self.hub_scroll = 0.0;
+                            return Some(InGameMenuAction::EditHud);
+                        }
+                    }
+                    for (n, (hud, i)) in cfg::entries().into_iter().enumerate() {
+                        let card = mods_card(cx, body_y, cw, n);
+                        if !hud {
+                            if inside(card) {
+                                cfg::bundled_toggle(i);
+                                return Some(InGameMenuAction::EditHud);
+                            }
+                            continue;
+                        }
                         let gear = [card[0] + card[2] - 30.0, card[1], 30.0, card[3]];
                         if inside(gear) {
                             if !cfg::is_on(i) {
@@ -3395,7 +3415,10 @@ impl TouchUi {
             1 => 430.0,
             2 => 470.0,
             3 => 350.0,
-            5 => 390.0,
+            5 => {
+                let rows = crate::android_mod_cfg::entries().len().div_ceil(2) as f32;
+                (80.0 + rows * 38.0 + 44.0).max(340.0)
+            }
             _ => 340.0,
         };
         let max_scroll = (content_height - body_h).max(0.0);
@@ -4309,44 +4332,102 @@ impl TouchUi {
                         accent_hi,
                         cfg::gfx_name(),
                     );
-                    for (i, (name, _)) in cfg::FEATURES.iter().enumerate() {
-                        let r = mods_card(cx, body_y, cw, i);
-                        let on = cfg::is_on(i);
+                    for k in 0..cfg::CHIPS.len() {
+                        let r = mods_chip(cx, body_y, cw, k);
+                        let on = cfg::chip() == k;
+                        ui.rounded(r[0], r[1], r[2], r[3], 11.0, if on { card_sel } else { card_bg });
+                        ui.border(r[0], r[1], r[2], r[3], 11.0, if on { accent } else { border_c });
+                        ui.centered_fit(
+                            Face::SemiBold,
+                            9.2,
+                            r,
+                            if on { accent_hi } else { muted_c },
+                            &cfg::tr(cfg::CHIPS[k]),
+                        );
+                    }
+                    let (on_n, all_n) = cfg::counts();
+                    let summary = if cfg::is_indonesian() {
+                        format!("{all_n} mod · {on_n} aktif")
+                    } else {
+                        format!("{all_n} mods · {on_n} on")
+                    };
+                    ui.text(Face::Regular, 9.0, cx, body_y + 62.0, muted_c, &summary);
+                    let entries = cfg::entries();
+                    for (n, (hud, i)) in entries.iter().copied().enumerate() {
+                        let r = mods_card(cx, body_y, cw, n);
+                        let on = if hud { cfg::is_on(i) } else { cfg::bundled_is_on(i) };
+                        let name = if hud { cfg::FEATURES[i].0 } else { cfg::BUNDLED[i].1 };
                         ui.rounded(r[0], r[1], r[2], r[3], 10.0, if on { card_sel } else { card_bg });
                         ui.border(r[0], r[1], r[2], r[3], 10.0, if on { accent } else { border_c });
-                        draw_mod_glyph(
-                            &mut ui,
-                            glyphs[i],
-                            r[0] + 8.0,
-                            r[1] + 7.0,
-                            20.0,
-                            if on { accent_hi } else { muted_c },
-                        );
-                        ui.text(Face::SemiBold, 10.4, r[0] + 34.0, r[1] + 3.0, text_c, name);
+                        let text_x = if hud {
+                            draw_mod_glyph(
+                                &mut ui,
+                                glyphs[i],
+                                r[0] + 8.0,
+                                r[1] + 7.0,
+                                20.0,
+                                if on { accent_hi } else { muted_c },
+                            );
+                            r[0] + 34.0
+                        } else {
+                            r[0] + 10.0
+                        };
+                        ui.text(Face::SemiBold, 10.4, text_x, r[1] + 3.0, text_c, name);
                         ui.text(
                             Face::Regular,
                             8.6,
-                            r[0] + 34.0,
+                            text_x,
                             r[1] + 19.0,
                             if on { accent_hi } else { muted_c },
                             if on { "Enabled" } else { "Disabled" },
                         );
-                        ui.icon(
-                            Icon::Settings,
-                            r[0] + r[2] - 24.0,
-                            r[1] + (r[3] - 16.0) * 0.5,
-                            16.0,
-                            muted_c,
-                        );
+                        if hud {
+                            ui.icon(
+                                Icon::Settings,
+                                r[0] + r[2] - 24.0,
+                                r[1] + (r[3] - 16.0) * 0.5,
+                                16.0,
+                                muted_c,
+                            );
+                        } else {
+                            let (tx, ty) = (r[0] + r[2] - 38.0, r[1] + (r[3] - 16.0) * 0.5);
+                            ui.rounded(
+                                tx,
+                                ty,
+                                30.0,
+                                16.0,
+                                8.0,
+                                if on { accent } else { color::with_alpha(muted_c, 0.35) },
+                            );
+                            ui.rounded(
+                                tx + if on { 15.0 } else { 2.0 },
+                                ty + 2.0,
+                                12.0,
+                                12.0,
+                                6.0,
+                                color::hex(0xFFFFFF, 255),
+                            );
+                        }
                     }
+                    let note_y = body_y + 80.0 + entries.len().div_ceil(2) as f32 * 38.0 + 2.0;
                     ui.text(
                         Face::Regular,
                         8.8,
                         cx,
-                        body_y + 38.0 + 5.0 * 38.0 + 2.0,
+                        note_y,
                         muted_c,
-                        "Tap a card to switch it. Tap the gear to move it.",
+                        &cfg::tr("Some changes apply after the game restarts."),
                     );
+                    if matches!(cfg::chip(), 0 | 4) {
+                        ui.text(
+                            Face::Regular,
+                            8.8,
+                            cx,
+                            note_y + 14.0,
+                            muted_c,
+                            "Tap a card to switch it. Tap the gear to move it.",
+                        );
+                    }
                 }
             }
             _ => {

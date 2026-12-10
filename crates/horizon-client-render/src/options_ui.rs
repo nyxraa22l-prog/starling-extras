@@ -3629,7 +3629,9 @@ impl OptionsUi {
                     ),
                     Row::Buttons(
                         open("horizon.pages.open.extras", Page::Extras),
-                        Some(open("horizon.pages.open.mods", Page::Mods)),
+                        // LumiNyx on a phone: mods are switched in the hub's Mods tab.
+                        Some(open("horizon.pages.open.mods", Page::Mods))
+                            .filter(|_| !cfg!(target_os = "android")),
                     ),
                     Row::Buttons(
                         open(
@@ -4745,7 +4747,11 @@ impl OptionsUi {
                     ("horizon.pages.open.mods", Some(Page::Mods)),
                     ("options.credits_and_attribution", Some(Page::Credits)),
                 ];
-                let entries = with_diagnostics(entries);
+                let mut entries = with_diagnostics(entries);
+                // LumiNyx on a phone: mods are switched in the hub's Mods tab.
+                if cfg!(target_os = "android") {
+                    entries.retain(|(key, _)| *key != "horizon.pages.open.mods");
+                }
                 let rows = entries.len().div_ceil(2) as f32;
                 let gy = (61.0 + 30.0f32).min(h - 33.0 - rows * 24.0);
                 for (i, (key, page)) in entries.iter().enumerate() {

@@ -621,6 +621,11 @@ const BOOT_LOG: u32 = color::hex(0x9BA1A6, 255);
 /// pure black and the console's last lines at the bottom right, as the
 /// terminal prints them.
 pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
+    // On a phone the LumiNyx logo animation replaces the wordmark and the console lines.
+    if cfg!(target_os = "android") {
+        crate::lumi_title::draw_boot(atlas, batch);
+        return;
+    }
     // Pure black under everything: the frame's panorama (the title artwork
     // once the bundle is in) must not leak through.
     batch.fill(
