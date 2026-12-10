@@ -1467,6 +1467,16 @@ impl<'a> Ui<'a> {
         }
     }
     /// A four-cornered shape in dp in one colour, corners in order round it.
+    /// An atlas sprite by name, in dp, tinted by `color`; false when the atlas has no such sprite.
+    pub fn sprite(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32, color: u32) -> bool {
+        let Some(r) = self.atlas.sprites.get(name).copied() else {
+            return false;
+        };
+        let k = self.density / self.scale;
+        self.batch.rect_uv(x * k, y * k, w * k, h * k, r, color);
+        true
+    }
+
     pub fn fill_poly(&mut self, corners: [[f32; 2]; 4], color: u32) {
         if color >> 24 == 0 {
             return;

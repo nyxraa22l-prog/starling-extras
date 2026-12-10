@@ -1721,6 +1721,8 @@ impl Title {
                             ),
                             8 => (account::main_label(), true),
                             12 => (crate::android_mod_cfg::gfx_label(), true),
+                            13 => ("<".to_string(), true),
+                            14 => (">".to_string(), true),
                             _ => ("EN | ID".to_string(), true),
                         };
                         let mut button = b(x, y, bw, &label, enabled, id);
@@ -2520,7 +2522,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 };
                 let mut ui = crate::android_control_theme::Ui::mobile(atlas, batch, cursor);
                 crate::lumi_title::draw_sky(&mut ui, t);
-                crate::lumi_title::draw_card(&mut ui, w, h);
+                crate::lumi_title::draw_center(&mut ui, w, h);
                 let notice = &lang::get_or(
                     "horizon.title.not_affiliated",
                     "Not affiliated with Mojang or Microsoft",
@@ -3248,7 +3250,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             let hover = b.enabled && (inside || is_focused);
             if crate::lumi_title::enabled() {
                 let rect = [b.x, b.y, b.w, 20.0];
-                let label = if b.icon.is_some() {
+                // A label with `§` codes or the pack's icon glyphs is drawn by the game's own font.
+                let in_game_font = b.icon.is_none()
+                    && (b.label.contains('§')
+                        || b.label.chars().any(|c| ('\u{E000}'..='\u{F8FF}').contains(&c)));
+                let label = if b.icon.is_some() || in_game_font {
                     ""
                 } else {
                     b.label.as_str()
@@ -3256,25 +3262,58 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 let main = matches!(self.mode, Mode::Main);
                 {
                     let mut ui = crate::android_control_theme::Ui::mobile(atlas, batch, cursor);
-                    if main && b.id == 12 {
+                    if main && matches!(b.id, 13 | 14) {
+                        let dir = if b.id == 13 { -1.0 } else { 1.0 };
+                        let press = crate::lumi_title::press_progress(b.id);
+                        crate::lumi_title::draw_arrow(&mut ui, rect, dir, hover, press);
+                    } else if main && b.id == 12 {
                         let level = crate::android_mod_cfg::gfx();
                         let press = crate::lumi_title::press_progress(b.id);
                         crate::lumi_title::draw_gfx_pill(&mut ui, rect, label, level, hover, press);
                     } else {
+                        // The sliding buttons shrink and fade away from the middle of the row.
+                        let focus = if main {
+                            crate::lumi_title::car_focus(b.id)
+                        } else {
+                            1.0
+                        };
+                        let shrink = 0.84 + 0.16 * focus;
+                        let rect = [
+                            rect[0] + rect[2] * (1.0 - shrink) * 0.5,
+                            rect[1] + rect[3] * (1.0 - shrink) * 0.5,
+                            rect[2] * shrink,
+                            rect[3] * shrink,
+                        ];
+                        crate::lumi_title::set_dim(0.45 + 0.55 * focus);
                         crate::lumi_title::draw_pill(
                             &mut ui,
                             rect,
                             label,
                             b.enabled,
                             hover,
-                            main && b.id == 1,
+                            main && focus > 0.5 && matches!(b.id, 1 | 4 | 3 | 2),
                             if main {
                                 crate::lumi_title::press_progress(b.id)
                             } else {
                                 None
                             },
                         );
+                        crate::lumi_title::set_dim(1.0);
                     }
+                }
+                if in_game_font {
+                    let shade = if b.enabled { 255 } else { 160 };
+                    crate::ui::scrolling_text(
+                        batch,
+                        atlas,
+                        &crate::text::Text::literal(&b.label),
+                        b.x + 2.0,
+                        b.x + b.w - 2.0,
+                        b.y,
+                        b.y + 20.0,
+                        b.y + 6.0,
+                        rgba(shade, shade, shade, 255),
+                    );
                 }
                 if let Some((icon, size)) = b.trailing {
                     batch.sprite_scaled(
@@ -3582,6 +3621,18 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     }
     fn click_action(&mut self, x: f32, y: f32, (w, h): (f32, f32), hit: Option<u8>) -> Action {
         if let (Mode::Main, Some(id)) = (&self.mode, hit) {
+            if crate::lumi_title::enabled() {
+                // The arrows and the buttons beside the middle one only slide the row.
+                match id {
+                    13 | 14 => {
+                        crate::lumi_title::car_step(if id == 13 { -1 } else { 1 });
+                        crate::lumi_title::pressed(id);
+                        return Action::None;
+                    }
+                    _ if crate::lumi_title::car_select(id) => return Action::None,
+                    _ => {}
+                }
+            }
             crate::lumi_title::pressed(id);
         }
         match (&mut self.mode, hit) {

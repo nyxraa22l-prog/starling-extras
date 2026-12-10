@@ -4379,7 +4379,21 @@ impl TouchUi {
                             text_x,
                             r[1] + 19.0,
                             if on { accent_hi } else { muted_c },
-                            if on { "Enabled" } else { "Disabled" },
+                            &format!(
+                                "{} · {}",
+                                if hud { "HUD" } else { "Mod" },
+                                if on { "Enabled" } else { "Disabled" }
+                            ),
+                        );
+                        // A stripe on the left tells them apart: cyan for LumiNyx's own HUD, violet
+                        // for the mods that come with the game.
+                        ui.rounded(
+                            r[0] + 1.0,
+                            r[1] + 8.0,
+                            2.5,
+                            r[3] - 16.0,
+                            1.2,
+                            color::hex(if hud { 0x22D3EE } else { 0xA78BFA }, 230),
                         );
                         if hud {
                             ui.icon(

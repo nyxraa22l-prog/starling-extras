@@ -2,6 +2,8 @@
 //! the menu buttons as glass pills. Everything is drawn by code (no resource pack), in GUI units
 //! for the layout and in dp for the drawing.
 use crate::android_control_theme::{Face, Ui, color};
+use std::cell::Cell;
+use std::time::Instant;
 
 /// Whether the title uses this look: on a phone only.
 pub fn enabled() -> bool {
@@ -49,24 +51,93 @@ pub fn card(w: f32, h: f32) -> [f32; 4] {
     [8.0, 8.0, cw, (h - 16.0).max(60.0)]
 }
 
-/// Where each main-menu button sits, in GUI units: `(id, [x, y, w, h])`, buttons 20 high.
-/// Ids: 1 singleplayer, 4 multiplayer, 3 settings, 2 quit, 5/6/7 icon buttons, 8 account,
-/// 11 language.
-pub fn layout(w: f32, h: f32, account: bool) -> Vec<(u8, [f32; 4])> {
-    let c = card(w, h);
-    let (bx, bw) = (c[0] + 14.0, c[2] - 28.0);
-    let y0 = c[1] + 58.0;
-    let half = ((bw - 4.0) * 0.5).floor();
-    let mut out = vec![
-        (1, [bx, y0, bw, 20.0]),
-        (4, [bx, y0 + 24.0, bw, 20.0]),
-        (3, [bx, y0 + 48.0, half, 20.0]),
-        (2, [bx + half + 4.0, y0 + 48.0, half, 20.0]),
-    ];
-    for (i, id) in [5u8, 6, 7].into_iter().enumerate() {
-        out.push((id, [bx + i as f32 * 24.0, y0 + 72.0, 20.0, 20.0]));
+/// The main buttons that slide in a row, in order; the middle one is the one a tap opens.
+const CAR_IDS: [u8; 4] = [1, 4, 3, 2];
+
+thread_local! {
+    static CAR_TARGET: Cell<i32> = const { Cell::new(0) };
+    static CAR_POS: Cell<(f32, Option<Instant>)> = const { Cell::new((0.0, None)) };
+    static DIM: Cell<f32> = const { Cell::new(1.0) };
+}
+
+/// How far along the row the sliding buttons are: eases toward the chosen button.
+fn car_pos() -> f32 {
+    let target = CAR_TARGET.with(Cell::get) as f32;
+    let (pos, last) = CAR_POS.with(Cell::get);
+    let now = Instant::now();
+    let next = if crate::android_control_theme::motion::launcher_animations_disabled() {
+        target
+    } else {
+        let dt = last.map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.1));
+        let next = pos + (target - pos) * (1.0 - (-dt * 11.0).exp());
+        if (target - next).abs() < 0.002 {
+            target
+        } else {
+            next
+        }
+    };
+    CAR_POS.with(|c| c.set((next, Some(now))));
+    next
+}
+
+/// Moves the row one button along (`-1` back, `1` forward).
+pub fn car_step(delta: i32) {
+    CAR_TARGET.with(|c| c.set((c.get() + delta).clamp(0, CAR_IDS.len() as i32 - 1)));
+}
+
+/// A tap on button `id`: a button beside the middle one slides to the middle and answers `true`
+/// (nothing opens); the middle one, and any other button, answer `false`.
+pub fn car_select(id: u8) -> bool {
+    let Some(i) = CAR_IDS.iter().position(|&c| c == id) else {
+        return false;
+    };
+    if i as i32 == CAR_TARGET.with(Cell::get) {
+        return false;
     }
-    out.push((12, [bx + 72.0, y0 + 72.0, bw - 72.0, 20.0]));
+    CAR_TARGET.with(|c| c.set(i as i32));
+    true
+}
+
+/// 1 for the button in the middle, falling to 0 a button away.
+pub fn car_focus(id: u8) -> f32 {
+    let Some(i) = CAR_IDS.iter().position(|&c| c == id) else {
+        return 1.0;
+    };
+    (1.0 - (i as f32 - CAR_POS.with(|c| c.get().0)).abs()).clamp(0.0, 1.0)
+}
+
+/// Where the sliding row and the small row under it sit: their tops, in GUI units.
+fn rows(h: f32) -> (f32, f32) {
+    let row = h - 30.0;
+    (row - 34.0, row)
+}
+
+/// How tall the logo is, in GUI units, for a screen `h` high.
+fn logo_gui_height(h: f32) -> f32 {
+    (rows(h).0 - 40.0).clamp(36.0, 90.0)
+}
+
+/// Where each main-menu button sits, in GUI units: `(id, [x, y, w, h])`, buttons 20 high.
+/// Ids: 1 singleplayer, 4 multiplayer, 3 settings, 2 quit (these four slide in a row),
+/// 13/14 the arrows, 5/6/7 icon buttons, 8 account, 11 language, 12 graphics.
+pub fn layout(w: f32, h: f32, account: bool) -> Vec<(u8, [f32; 4])> {
+    let (car_y, row_y) = rows(h);
+    let bw = (w * 0.26).clamp(84.0, 120.0);
+    let pos = car_pos();
+    let mut out = vec![
+        (13, [6.0, car_y, 20.0, 20.0]),
+        (14, [w - 26.0, car_y, 20.0, 20.0]),
+    ];
+    for (i, id) in CAR_IDS.into_iter().enumerate() {
+        let x = (w - bw) / 2.0 + (i as f32 - pos) * (bw + 8.0);
+        out.push((id, [x, car_y, bw, 20.0]));
+    }
+    let gw = 80.0;
+    let x0 = ((w - (72.0 + gw)) / 2.0).floor();
+    for (i, id) in [5u8, 6, 7].into_iter().enumerate() {
+        out.push((id, [x0 + i as f32 * 24.0, row_y, 20.0, 20.0]));
+    }
+    out.push((12, [x0 + 72.0, row_y, gw, 20.0]));
     let mut right = w - 8.0;
     if account {
         out.push((8, [right - 72.0, 6.0, 72.0, 20.0]));
@@ -457,7 +528,7 @@ pub fn draw_pill(
             color::hex(0xFFFFFF, if hover { 120 } else { 72 }),
         )
     };
-    let alpha = if enabled { 1.0 } else { 0.45 };
+    let alpha = if enabled { 1.0 } else { 0.45 } * DIM.with(Cell::get);
     ui.rounded(x, y, w, h, radius, color::with_alpha(fill, alpha));
     if flash > 0 {
         ui.rounded(x, y, w, h, radius, color::hex(0x67E8F9, flash));
@@ -666,4 +737,163 @@ pub fn draw_boot(atlas: &crate::hud::HudAtlas, batch: &mut crate::hud::HudBatch)
         color::hex(0x22D3EE, (ba * 255.0) as u8),
     );
     ui.finish();
+}
+
+/// How see-through the next pills are (1 normal): the buttons away from the middle of the row.
+pub fn set_dim(dim: f32) {
+    DIM.with(|d| d.set(dim));
+}
+
+/// A round arrow button of `rect` GUI units pointing `dir` (-1 left, 1 right).
+pub fn draw_arrow(ui: &mut Ui<'_>, rect: [f32; 4], dir: f32, hover: bool, press: Option<f32>) {
+    let k = ui.from_gui(1.0);
+    let whole = [rect[0] * k, rect[1] * k, rect[2] * k, rect[3] * k];
+    let [x, y, w, h] = press_shape(ui, whole, press);
+    let flash = press.map_or(0, |p| ((1.0 - p) * 90.0) as u8);
+    ui.rounded(
+        x,
+        y,
+        w,
+        h,
+        h * 0.5,
+        color::hex(0xFFFFFF, if hover { 46 } else { 24 }),
+    );
+    if flash > 0 {
+        ui.rounded(x, y, w, h, h * 0.5, color::hex(0x67E8F9, flash));
+    }
+    ui.border(
+        x,
+        y,
+        w,
+        h,
+        h * 0.5,
+        color::hex(0xFFFFFF, if hover { 150 } else { 96 }),
+    );
+    let (cx, cy) = (x + w * 0.5 - dir * w * 0.04, y + h * 0.5);
+    let (a, b) = (h * 0.2, h * 0.07);
+    let tip = [cx + dir * a, cy];
+    let col = color::hex(0xFFFFFF, 255);
+    ui.fill_poly(
+        [
+            tip,
+            [tip[0] - dir * a, cy - a],
+            [tip[0] - dir * a, cy - a + b * 2.0],
+            [tip[0] - dir * b * 1.4, cy],
+        ],
+        col,
+    );
+    ui.fill_poly(
+        [
+            tip,
+            [tip[0] - dir * b * 1.4, cy],
+            [tip[0] - dir * a, cy + a - b * 2.0],
+            [tip[0] - dir * a, cy + a],
+        ],
+        col,
+    );
+}
+
+/// The atlas name of the logo's picture, when the atlas has it.
+fn logo_sprite(atlas: &crate::hud::HudAtlas) -> Option<&'static str> {
+    [
+        "starling:gui/sprites/lumi/logo",
+        "gui/sprites/lumi/logo",
+        "starling:lumi/logo",
+    ]
+    .into_iter()
+    .find(|n| atlas.sprites.contains_key(*n))
+}
+
+/// The middle of the title screen, for `w` by `h` GUI units: the logo floating over a breathing
+/// glow and two rings, then the name and "CLIENT", and a dot for each sliding button.
+pub fn draw_center(ui: &mut Ui<'_>, w: f32, h: f32) {
+    let k = ui.from_gui(1.0);
+    let t = time();
+    let logo_h = logo_gui_height(h);
+    let logo_w = logo_h * 512.0 / 438.0;
+    let float = if t > 0.0 { (t * 1.3).sin() * 1.6 } else { 0.0 };
+    let (mx, my) = (w * 0.5 * k, (8.0 + logo_h * 0.5) * k);
+    let r0 = logo_w * 0.5 * k;
+    let pulse = 0.6 + 0.4 * (t * 2.0).sin();
+    for i in 0..4 {
+        let r = r0 * (0.85 + i as f32 * 0.2);
+        ui.rounded(
+            mx - r,
+            my - r,
+            r * 2.0,
+            r * 2.0,
+            r,
+            color::hex(0x1E88FF, (pulse * 9.0) as u8),
+        );
+    }
+    if t > 0.0 {
+        for i in 0..2 {
+            let phase = (t * 0.28 + i as f32 * 0.5).fract();
+            let r = r0 * (0.7 + phase * 0.9);
+            let a = ((1.0 - phase) * 90.0) as u8;
+            ui.border(mx - r, my - r, r * 2.0, r * 2.0, r, color::hex(0x22D3EE, a));
+        }
+    }
+    let (lx, ly) = ((w - logo_w) * 0.5 * k, (8.0 + float) * k);
+    let sprite = logo_sprite(ui.atlas);
+    match sprite {
+        Some(name) => {
+            ui.sprite(
+                name,
+                lx,
+                ly,
+                logo_w * k,
+                logo_h * k,
+                color::hex(0xFFFFFF, 255),
+            );
+        }
+        None => draw_logo(ui, lx, ly, logo_w * k),
+    }
+    let (name, size) = ("LumiNyx", 20.0);
+    let ty = (8.0 + logo_h + 2.0) * k;
+    let total = ui.measure(Face::SemiBold, size, name).max(1.0);
+    let start = mx - total * 0.5;
+    let mut px = start;
+    for letter in name.chars() {
+        let part = letter.to_string();
+        let cw = ui.measure(Face::SemiBold, size, &part);
+        let u = (px - start + cw * 0.5) / total;
+        ui.text(
+            Face::SemiBold,
+            size,
+            px,
+            ty,
+            color::hex(logo_color(u), 255),
+            &part,
+        );
+        px += cw;
+    }
+    ui.text_centered(
+        Face::Regular,
+        8.5,
+        mx,
+        ty + size + 3.0,
+        color::hex(0x9FB0D8, 255),
+        "C L I E N T",
+    );
+    let car_y = rows(h).0;
+    let pos = car_pos();
+    let n = CAR_IDS.len();
+    let step = 9.0 * k;
+    let x0 = mx - step * (n as f32 - 1.0) * 0.5;
+    for i in 0..n {
+        let near = (1.0 - (i as f32 - pos).abs()).clamp(0.0, 1.0);
+        let wdt = (3.0 + near * 6.0) * k * 0.7;
+        ui.rounded(
+            x0 + i as f32 * step - wdt * 0.5,
+            (car_y + 24.0) * k,
+            wdt,
+            3.0 * k * 0.7,
+            1.5,
+            color::hex(
+                if near > 0.5 { 0x67E8F9 } else { 0xFFFFFF },
+                (80.0 + near * 175.0) as u8,
+            ),
+        );
+    }
 }

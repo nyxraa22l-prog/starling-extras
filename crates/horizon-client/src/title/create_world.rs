@@ -600,19 +600,24 @@ impl Title {
         o: &WorldOptions,
     ) {
         let (w, h) = (batch.width.ceil(), batch.height.ceil());
-        // extractMenuBackground: the tab header strip, the menu background under it.
-        ui::tiled(
-            batch,
-            atlas,
-            "gui/tab_header_background",
-            0.0,
-            0.0,
-            w,
-            TAB_BAR,
-            16.0,
-            u32::MAX,
-        );
-        ui::menu_background(batch, atlas, 0.0, TAB_BAR, w, h - TAB_BAR, false);
+        if crate::lumi_title::enabled() {
+            // LumiNyx: the same night sky as the other menus, under the tab bar as well.
+            ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
+        } else {
+            // extractMenuBackground: the tab header strip, the menu background under it.
+            ui::tiled(
+                batch,
+                atlas,
+                "gui/tab_header_background",
+                0.0,
+                0.0,
+                w,
+                TAB_BAR,
+                16.0,
+                u32::MAX,
+            );
+            ui::menu_background(batch, atlas, 0.0, TAB_BAR, w, h - TAB_BAR, false);
+        }
         // MenuTabBar: header separators either side of the tabs.
         let (x0, tw) = tabs(w);
         let right = x0 + tw * TABS.len() as f32;
@@ -662,7 +667,9 @@ impl Title {
             ui::nine_slice(batch, atlas, sprite, x, 0.0, tw, TAB_BAR, u32::MAX);
             let lw = atlas.font.width_text(&label).floor();
             if selected {
-                ui::menu_background(batch, atlas, x + 2.0, 2.0, tw - 4.0, TAB_BAR - 2.0, false);
+                if !crate::lumi_title::enabled() {
+                    ui::menu_background(batch, atlas, x + 2.0, 2.0, tw - 4.0, TAB_BAR - 2.0, false);
+                }
                 // renderFocusUnderline.
                 let uw = lw.min(tw - 4.0);
                 batch.fill(

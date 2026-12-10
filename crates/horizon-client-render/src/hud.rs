@@ -913,6 +913,10 @@ pub fn touch_sprite_names() -> impl Iterator<Item = &'static str> {
     TOUCH_SPRITES.iter().map(|(name, _)| *name)
 }
 
+/// The LumiNyx logo as a sprite: 512 px wide with its own colours and glow.
+const LUMI_LOGO_PNG: &[u8] = include_bytes!("../../horizon-client/assets/lumi/logo.png");
+pub const LUMI_LOGO_KEY: &str = "starling:gui/sprites/lumi/logo";
+
 /// [`TOUCH_SPRITES`] a pack has not drawn already (a pack's `starling:touch/jump` wins).
 fn builtin_touch_sprites(images: &[PackedImage]) -> Vec<PackedImage> {
     TOUCH_SPRITES
@@ -932,6 +936,12 @@ fn builtin_touch_sprites(images: &[PackedImage]) -> Vec<PackedImage> {
             }
             Some((key, w, h, pixels))
         })
+        // The LumiNyx logo, for the title screen.
+        .chain(
+            decode_bytes(LUMI_LOGO_PNG)
+                .ok()
+                .map(|(w, h, pixels)| (LUMI_LOGO_KEY.to_owned(), w, h, pixels)),
+        )
         // A slot for each custom button's own images, whichever it has now.
         .chain(
             (0..crate::own_buttons::pressed_slot(crate::own_buttons::SLOTS)).map(|id| {
