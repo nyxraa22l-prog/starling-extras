@@ -519,6 +519,26 @@ pub const BUNDLED: [(&str, &str, u8); 16] = [
     ("rightharvest", "RightHarvest", 3),
 ];
 
+static HAS_SETTINGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The game says which bundled mods have a settings page of their own (ids).
+pub fn set_has_settings(ids: Vec<String>) {
+    let mut now = HAS_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if *now != ids {
+        *now = ids;
+    }
+}
+
+/// Whether bundled mod `i` has a settings page to open.
+pub fn has_settings(i: usize) -> bool {
+    let id = BUNDLED[i].0;
+    HAS_SETTINGS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|m| m == id)
+}
+
 /// The category chips of the Mods tab: 0 all, 1 Info, 2 Visual, 3 Gameplay, 4 the HUD boxes.
 pub const CHIPS: [&str; 5] = ["All", "Info", "Visual", "Gameplay", "HUD"];
 

@@ -51,6 +51,15 @@ pub fn card(w: f32, h: f32) -> [f32; 4] {
     [8.0, 8.0, cw, (h - 16.0).max(60.0)]
 }
 
+const CAR_SMALL: f32 = 22.0;
+const CAR_GAP: f32 = 6.0;
+const CAR_H: f32 = 20.0;
+
+/// 1 for button `i` of the row when `pos` is on it, 0 a button away.
+fn near(i: usize, pos: f32) -> f32 {
+    (1.0 - (i as f32 - pos).abs()).clamp(0.0, 1.0)
+}
+
 /// The main buttons that slide in a row, in order; the middle one is the one a tap opens.
 const CAR_IDS: [u8; 4] = [1, 4, 3, 2];
 
@@ -122,15 +131,37 @@ fn logo_gui_height(h: f32) -> f32 {
 /// 13/14 the arrows, 5/6/7 icon buttons, 8 account, 11 language, 12 graphics.
 pub fn layout(w: f32, h: f32, account: bool) -> Vec<(u8, [f32; 4])> {
     let (car_y, row_y) = rows(h);
-    let bw = (w * 0.26).clamp(84.0, 120.0);
+    let bw = (w * 0.30).clamp(96.0, 130.0);
     let pos = car_pos();
+    let n = CAR_IDS.len();
+    // Each button is as wide as it is close to the middle: a square when away, `bw` in the middle.
+    let widths: Vec<f32> = (0..n)
+        .map(|i| CAR_SMALL + near(i, pos) * (bw - CAR_SMALL))
+        .collect();
+    let mut lefts = Vec::with_capacity(n);
+    let mut at = 0.0;
+    for wd in &widths {
+        lefts.push(at);
+        at += wd + CAR_GAP;
+    }
+    let centre = |i: usize| lefts[i] + widths[i] * 0.5;
+    let lo = (pos.floor().max(0.0) as usize).min(n - 1);
+    let hi = (lo + 1).min(n - 1);
+    let mid = centre(lo) + (centre(hi) - centre(lo)) * (pos - lo as f32).clamp(0.0, 1.0);
+    let shift = w * 0.5 - mid;
+    let side = bw * 0.5 + CAR_GAP + CAR_SMALL + CAR_GAP;
     let mut out = vec![
-        (13, [6.0, car_y, 20.0, 20.0]),
-        (14, [w - 26.0, car_y, 20.0, 20.0]),
+        (13, [w * 0.5 - side - 20.0, car_y + 1.0, 20.0, 20.0]),
+        (14, [w * 0.5 + side, car_y + 1.0, 20.0, 20.0]),
     ];
     for (i, id) in CAR_IDS.into_iter().enumerate() {
-        let x = (w - bw) / 2.0 + (i as f32 - pos) * (bw + 8.0);
-        out.push((id, [x, car_y, bw, 20.0]));
+        // Two buttons away nothing shows: no width, so nothing can be tapped there.
+        let wd = if (i as f32 - pos).abs() >= 2.0 {
+            0.0
+        } else {
+            widths[i]
+        };
+        out.push((id, [lefts[i] + shift, car_y, wd, CAR_H]));
     }
     let gw = 80.0;
     let x0 = ((w - (72.0 + gw)) / 2.0).floor();
@@ -894,6 +925,104 @@ pub fn draw_center(ui: &mut Ui<'_>, w: f32, h: f32) {
                 if near > 0.5 { 0x67E8F9 } else { 0xFFFFFF },
                 (80.0 + near * 175.0) as u8,
             ),
+        );
+    }
+}
+
+/// How visible a sliding button is: 1 in the middle and beside it, gone two buttons away.
+pub fn car_vis(id: u8) -> f32 {
+    let Some(i) = CAR_IDS.iter().position(|&c| c == id) else {
+        return 1.0;
+    };
+    let d = (i as f32 - CAR_POS.with(|c| c.get().0)).abs();
+    (2.0 - d).clamp(0.0, 1.0)
+}
+
+/// A line icon for sliding button `id`, in a `size` box at `(cx, cy)` (dp).
+fn draw_car_icon(ui: &mut Ui<'_>, id: u8, cx: f32, cy: f32, size: f32, col: u32) {
+    let r = size * 0.5;
+    let t = (size * 0.11).max(1.0);
+    match id {
+        // Singleplayer: a head over shoulders.
+        1 => {
+            ui.rounded(cx - r * 0.32, cy - r * 0.9, r * 0.64, r * 0.64, r * 0.32, col);
+            ui.rounded(cx - r * 0.7, cy - r * 0.1, r * 1.4, r * 0.95, r * 0.45, col);
+        }
+        // Multiplayer: a globe.
+        4 => {
+            ui.border(cx - r * 0.85, cy - r * 0.85, r * 1.7, r * 1.7, r * 0.85, col);
+            ui.fill(cx - t * 0.5, cy - r * 0.85, t, r * 1.7, col);
+            ui.fill(cx - r * 0.85, cy - t * 0.5, r * 1.7, t, col);
+        }
+        // Settings: three sliders.
+        3 => {
+            for (k, knob) in [(-1.0, 0.3), (0.0, -0.35), (1.0, 0.2)] {
+                let y = cy + k * r * 0.55;
+                ui.fill(cx - r * 0.8, y - t * 0.5, r * 1.6, t, col);
+                ui.rounded(cx + knob * r - r * 0.17, y - r * 0.17, r * 0.34, r * 0.34, r * 0.17, col);
+            }
+        }
+        // Quit: a power sign.
+        _ => {
+            ui.border(cx - r * 0.75, cy - r * 0.65, r * 1.5, r * 1.5, r * 0.75, col);
+            ui.fill(cx - t * 0.5, cy - r * 0.95, t, r * 0.95, col);
+        }
+    }
+}
+
+/// A sliding main button of `rect` GUI units: wide with icon and label in the middle, a small
+/// round icon away from it. `focus` is 1 in the middle, `vis` how visible it is.
+pub fn draw_car_button(
+    ui: &mut Ui<'_>,
+    id: u8,
+    rect: [f32; 4],
+    label: &str,
+    enabled: bool,
+    hover: bool,
+    focus: f32,
+    vis: f32,
+    press: Option<f32>,
+) {
+    if rect[2] <= 0.0 || vis <= 0.01 {
+        return;
+    }
+    let k = ui.from_gui(1.0);
+    let whole = [rect[0] * k, rect[1] * k, rect[2] * k, rect[3] * k];
+    let [x, y, w, h] = press_shape(ui, whole, press);
+    let alpha = vis * (0.55 + 0.45 * focus) * if enabled { 1.0 } else { 0.5 };
+    let flash = press.map_or(0, |p| ((1.0 - p) * 70.0) as u8);
+    let accent = focus > 0.5;
+    let (fill, line) = if accent {
+        (
+            color::hex(0x67E8F9, if hover { 78 } else { 52 }),
+            color::hex(0x67E8F9, 255),
+        )
+    } else {
+        (
+            color::hex(0xFFFFFF, if hover { 46 } else { 22 }),
+            color::hex(0xFFFFFF, if hover { 120 } else { 72 }),
+        )
+    };
+    ui.rounded(x, y, w, h, h * 0.5, color::with_alpha(fill, alpha));
+    if flash > 0 {
+        ui.rounded(x, y, w, h, h * 0.5, color::hex(0x67E8F9, flash));
+    }
+    ui.border(x, y, w, h, h * 0.5, color::with_alpha(line, alpha));
+    let white = color::with_alpha(color::hex(0xFFFFFF, 255), alpha);
+    // The icon glides from the middle of the square to the left of the wide button.
+    let icon = h * 0.5;
+    let left = x + h * 0.5 + 3.0 * k;
+    let cx = x + w * 0.5 + (left - (x + w * 0.5)) * focus;
+    draw_car_icon(ui, id, cx, y + h * 0.5, icon, white);
+    if focus > 0.35 && !label.is_empty() {
+        let a = alpha * ((focus - 0.35) / 0.65).clamp(0.0, 1.0);
+        let lx = x + h + 2.0 * k;
+        ui.centered_fit(
+            Face::SemiBold,
+            10.4,
+            [lx, y, (x + w - 6.0 * k - lx).max(1.0), h],
+            color::with_alpha(color::hex(0xFFFFFF, 255), a),
+            label,
         );
     }
 }

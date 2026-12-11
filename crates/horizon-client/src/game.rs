@@ -3037,6 +3037,8 @@ struct Game<'a> {
     options_to_world_options: bool,
     /// HDR's settings opened with their key from the game: Done returns to the game.
     options_to_game: bool,
+    /// A mod's settings opened from the hub's Mods tab: closing them opens the hub again.
+    hub_return: bool,
     command_block_screen: Option<command_blocks::CommandBlockScreen>,
     block_editor: Option<block_editor::BlockEditScreen>,
     /// `StructureTemplateManager.structureRepository`: the templates in memory
@@ -19390,6 +19392,7 @@ impl<'a> Game<'a> {
             world_options: None,
             options_to_world_options: false,
             options_to_game: false,
+            hub_return: false,
             command_block_screen: None,
             block_editor: None,
             structure_templates: HashMap::new(),

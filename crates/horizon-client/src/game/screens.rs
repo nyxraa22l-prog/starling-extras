@@ -44,6 +44,11 @@ impl Screen {
     }
 }
 
+/// A row for the LumiNyx Client button, which opens the hub (Android only).
+fn lumi_row() -> u8 {
+    u8::from(cfg!(target_os = "android"))
+}
+
 /// The pause menu grid's origin: GridLayout of two 98px columns (padding 4),
 /// aligned at (0.5, 0.25). Extra rows hold a server dialog or links
 /// (`PauseScreen.getCustomAdditions`), followed by the guest profile settings.
@@ -70,8 +75,8 @@ fn pause_buttons(
     split: bool,
 ) -> Vec<(f32, f32, f32, &'static str, u8, bool)> {
     let row3 = links || additions;
-    let (x0, y0) = pause_grid(w, h, u8::from(row3) + u8::from(split));
-    let down = 24.0 * f32::from(u8::from(row3) + u8::from(split));
+    let (x0, y0) = pause_grid(w, h, u8::from(row3) + u8::from(split) + lumi_row());
+    let down = 24.0 * f32::from(u8::from(row3) + u8::from(split) + lumi_row());
     let mut v = vec![
         (x0 + 4.0, y0 + 50.0, 204.0, "menu.returnToGame", 0, true),
         (x0 + 4.0, y0 + 74.0, 98.0, "gui.advancements", 4, true),
@@ -88,6 +93,10 @@ fn pause_buttons(
     if split {
         let y = y0 + 122.0 + if row3 { 24.0 } else { 0.0 };
         v.push((x0 + 4.0, y, 204.0, SPLIT_SETTINGS, 30, true));
+    }
+    if lumi_row() > 0 {
+        let y = y0 + 122.0 + 24.0 * f32::from(u8::from(row3) + u8::from(split));
+        v.push((x0 + 4.0, y, 204.0, "", 31, true));
     }
     v.extend([
         (x0 + 4.0, y0 + 122.0 + down, 98.0, "menu.options", 1, true),
@@ -161,7 +170,11 @@ fn pause_icons(
     additions: bool,
     split: bool,
 ) -> [(f32, f32, &'static str); 4] {
-    let (x0, y0) = pause_grid(w, h, u8::from(links || additions) + u8::from(split));
+    let (x0, y0) = pause_grid(
+        w,
+        h,
+        u8::from(links || additions) + u8::from(split) + lumi_row(),
+    );
     let (x0, y) = (x0 + 60.0, y0 + 98.0);
     [
         (x0, y, "gui/sprites/pause_menu/bug"),
@@ -263,6 +276,7 @@ impl Game<'_> {
             let hover = active && (ui::hovered(self.cursor, x, y, bw, 20.0) || is_focused);
             let label = match (id, &additions) {
                 (14, Some((label, _))) => label.clone(),
+                (31, _) => Text::literal("LumiNyx Client"),
                 _ if self.options.split_guest && key == "menu.disconnect" => {
                     Text::translate("horizon.split.leave", &[])
                 }
@@ -372,6 +386,14 @@ impl Game<'_> {
             // PauseScreen: `new SocialInteractionsScreen(this)`.
             15 => self.open_social(true),
             30 => self.open_split_settings(),
+            // The LumiNyx Client hub, opened over the game.
+            31 => {
+                self.pause_focus = None;
+                self.screen = Screen::Playing;
+                self.capture(true);
+                #[cfg(target_os = "android")]
+                self.mobile.ui.open_hub();
+            }
             // addCustomDialogButtons: DialogConnectionAccess.openDialog of the
             // additions dialog, from the pause menu.
             14 => {

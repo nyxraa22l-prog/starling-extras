@@ -140,6 +140,8 @@ pub enum InGameMenuAction {
     Close,
     OpenControlEditor,
     OpenModsPage,
+    /// The settings page of bundled mod `i` (its index in `android_mod_cfg::BUNDLED`).
+    OpenModSettings(usize),
     ToggleMod(usize),
     EditHud,
     SetControlStyle(crate::android_controls::ControlStyle),
@@ -2074,6 +2076,24 @@ impl TouchUi {
     }
 
     /// Handles touch events for the draggable Floating Menu Button and the redesigned Horizon Control Hub.
+    /// Opens the hub again on its Mods tab (back from a mod's settings page).
+    pub fn reopen_hub_mods(&mut self) {
+        self.floating_menu = true;
+        self.hub_prev_tab = 5;
+        self.hub_tab = 5;
+        self.hub_scroll = 0.0;
+        self.open_anim.set(0.0);
+        self.tab_anim.set(0.0);
+        self.last_anim_tick.set(None);
+    }
+    /// Opens the hub (from the pause menu's LumiNyx Client button).
+    pub fn open_hub(&mut self) {
+        self.floating_menu = true;
+        self.hub_scroll = 0.0;
+        self.open_anim.set(0.0);
+        self.tab_anim.set(0.0);
+        self.last_anim_tick.set(None);
+    }
     pub fn floating_menu_touch(
         &mut self,
         b: &mut HudBatch,
@@ -2206,7 +2226,9 @@ impl TouchUi {
             }
         }
 
-        if phase == TouchPhase::Started && inside(btn_rect) {
+        // The round button is only there while the hub is open (it closes it); the hub is
+        // opened from the pause menu's LumiNyx Client button.
+        if phase == TouchPhase::Started && self.floating_menu && inside(btn_rect) {
             self.floating_drag = Some((id, [p[0] - btn_x, p[1] - btn_y], false));
             return Some(InGameMenuAction::Close);
         }
@@ -3069,6 +3091,11 @@ impl TouchUi {
                     for (n, (hud, i)) in cfg::entries().into_iter().enumerate() {
                         let card = mods_card(cx, body_y, cw, n);
                         if !hud {
+                            let gear = [card[0] + card[2] - 62.0, card[1], 24.0, card[3]];
+                            if cfg::has_settings(i) && inside(gear) {
+                                self.floating_menu = false;
+                                return Some(InGameMenuAction::OpenModSettings(i));
+                            }
                             if inside(card) {
                                 cfg::bundled_toggle(i);
                                 return Some(InGameMenuAction::EditHud);
@@ -3192,11 +3219,7 @@ impl TouchUi {
         let muted_c = color::with_alpha(theme.text_muted, fa);
         let danger_c = color::with_alpha(theme.danger, fa);
 
-        let bubble_alpha = if self.floating_menu {
-            1.0
-        } else {
-            hud_scale.clamp(0.0, 1.0)
-        };
+        let bubble_alpha = if self.floating_menu { 1.0 } else { 0.0 };
 
         if bubble_alpha > 0.001 {
             let gui_unit = ui.batch.scale / ui.density;
@@ -4405,6 +4428,9 @@ impl TouchUi {
                             );
                         } else {
                             let (tx, ty) = (r[0] + r[2] - 38.0, r[1] + (r[3] - 16.0) * 0.5);
+                            if cfg::has_settings(i) {
+                                ui.icon(Icon::Settings, tx - 26.0, ty, 16.0, muted_c);
+                            }
                             ui.rounded(
                                 tx,
                                 ty,

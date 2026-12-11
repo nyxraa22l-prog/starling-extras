@@ -3270,35 +3270,33 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         let level = crate::android_mod_cfg::gfx();
                         let press = crate::lumi_title::press_progress(b.id);
                         crate::lumi_title::draw_gfx_pill(&mut ui, rect, label, level, hover, press);
+                    } else if main && matches!(b.id, 1 | 4 | 3 | 2) {
+                        // The sliding buttons: wide in the middle, a small icon away from it.
+                        crate::lumi_title::draw_car_button(
+                            &mut ui,
+                            b.id,
+                            rect,
+                            label,
+                            b.enabled,
+                            hover,
+                            crate::lumi_title::car_focus(b.id),
+                            crate::lumi_title::car_vis(b.id),
+                            crate::lumi_title::press_progress(b.id),
+                        );
                     } else {
-                        // The sliding buttons shrink and fade away from the middle of the row.
-                        let focus = if main {
-                            crate::lumi_title::car_focus(b.id)
-                        } else {
-                            1.0
-                        };
-                        let shrink = 0.84 + 0.16 * focus;
-                        let rect = [
-                            rect[0] + rect[2] * (1.0 - shrink) * 0.5,
-                            rect[1] + rect[3] * (1.0 - shrink) * 0.5,
-                            rect[2] * shrink,
-                            rect[3] * shrink,
-                        ];
-                        crate::lumi_title::set_dim(0.45 + 0.55 * focus);
                         crate::lumi_title::draw_pill(
                             &mut ui,
                             rect,
                             label,
                             b.enabled,
                             hover,
-                            main && focus > 0.5 && matches!(b.id, 1 | 4 | 3 | 2),
+                            false,
                             if main {
                                 crate::lumi_title::press_progress(b.id)
                             } else {
                                 None
                             },
                         );
-                        crate::lumi_title::set_dim(1.0);
                     }
                 }
                 if in_game_font {

@@ -202,6 +202,19 @@ impl Game<'_> {
     pub(in crate::game) fn mobile_frame(&mut self, events: &dyn super::event_loop::EventLoopCtl) {
         self.mobile_init();
         self.mobile.ui.hub_visible = self.mobile.controls.settings.show_control_hub;
+        horizon_client::android_mod_cfg::set_has_settings(
+            self.settings
+                .mods
+                .installed
+                .iter()
+                .filter(|m| {
+                    m.native.as_ref().is_some_and(|p| {
+                        !p.keys.is_empty() || !p.buttons.is_empty() || !p.sliders.is_empty()
+                    })
+                })
+                .map(|m| m.id.clone())
+                .collect(),
+        );
         self.mobile.ui.utility_offset_y = if self.screen == Screen::Playing
             && horizon_client::accounts::in_game()
             && self
@@ -1264,6 +1277,21 @@ impl Game<'_> {
                         false,
                         horizon_client::options_ui::Page::StarlingExtraClient,
                     );
+                }
+                InGameMenuAction::OpenModSettings(i) => {
+                    let id = horizon_client::android_mod_cfg::BUNDLED[i].0;
+                    if let Some(idx) = self
+                        .settings
+                        .mods
+                        .installed
+                        .iter()
+                        .position(|m| m.id == id)
+                    {
+                        // Opened like the title's options (the sky behind it); Back opens the hub.
+                        self.open_options_at(true, horizon_client::options_ui::Page::NativeMod(idx));
+                        self.native_settings_refresh(idx);
+                        self.hub_return = true;
+                    }
                 }
                 InGameMenuAction::EditHud => {
                     horizon_client::android_mod_cfg::command("edit");

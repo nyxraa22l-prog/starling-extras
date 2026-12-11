@@ -462,6 +462,11 @@ impl Game<'_> {
                         self.capture(true);
                     }
                     self.dragging = false;
+                    if std::mem::take(&mut self.hub_return) {
+                        self.screen = Screen::Playing;
+                        #[cfg(target_os = "android")]
+                        self.mobile.ui.reopen_hub_mods();
+                    }
                     // Closed from calibration (horizon-ctl, a lost window): out of it.
                     self.show_calibration(0.0);
                 }
