@@ -346,6 +346,9 @@ impl Game<'_> {
         self.native_fill(batch, [0.0, 0.0, w, h], alpha << 24);
     }
 
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn draw_screen_fade(&self, _batch: &mut HudBatch) {}
+
     /// The crosshair in the middle of the screen: shape `style % 4`, colour `style / 4`.
     fn lumi_crosshair(&self, batch: &mut HudBatch) {
         let style = android_mod_cfg::crosshair_style();
