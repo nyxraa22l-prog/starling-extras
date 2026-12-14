@@ -414,8 +414,20 @@ pub fn crosshair(w: i32, h: i32, attack: Option<f32>, full: bool) -> Vec<GuiDraw
         .map(crosshair_blend)
         .collect()
 }
+static CUSTOM_CROSSHAIR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// LumiNyx draws its own crosshair: the game's own sprite is left out (the attack indicator
+/// stays).
+pub fn set_custom_crosshair(on: bool) {
+    CUSTOM_CROSSHAIR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn crosshair_draws(w: i32, h: i32, attack: Option<f32>, full: bool) -> Vec<GuiDraw> {
-    let mut out = vec![sprite("hud/crosshair", (w - 15) / 2, (h - 15) / 2, 15, 15)];
+    let mut out = if CUSTOM_CROSSHAIR.load(std::sync::atomic::Ordering::Relaxed) {
+        Vec::new()
+    } else {
+        vec![sprite("hud/crosshair", (w - 15) / 2, (h - 15) / 2, 15, 15)]
+    };
     if let Some(scale) = attack {
         let (x, y) = (w / 2 - 8, h / 2 - 7 + 16);
         if full {

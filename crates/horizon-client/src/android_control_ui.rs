@@ -142,6 +142,10 @@ pub enum InGameMenuAction {
     OpenModsPage,
     /// The settings page of bundled mod `i` (its index in `android_mod_cfg::BUNDLED`).
     OpenModSettings(usize),
+    /// A game setting of the Mods tab (its index in `android_mod_cfg::EXTRAS`).
+    ToggleExtra(usize),
+    /// The Mods tab's search field was tapped: show the system keyboard.
+    EditModSearch,
     ToggleMod(usize),
     EditHud,
     SetControlStyle(crate::android_controls::ControlStyle),
@@ -1743,11 +1747,16 @@ fn mods_button(cx: f32, y: f32, cw: f32, k: usize) -> [f32; 4] {
 }
 
 /// The card of mod `i`: two cards per row under the buttons.
+/// The search field of the Mods tab, under the chips and the count.
+fn mods_search(cx: f32, y: f32, cw: f32) -> [f32; 4] {
+    [cx, y + 78.0, cw, 22.0]
+}
+
 fn mods_card(cx: f32, y: f32, cw: f32, i: usize) -> [f32; 4] {
     let half = (cw - 8.0) * 0.5;
     [
         cx + (i % 2) as f32 * (half + 8.0),
-        y + 80.0 + (i / 2) as f32 * 38.0,
+        y + 106.0 + (i / 2) as f32 * 38.0,
         half,
         34.0,
     ]
@@ -1755,7 +1764,7 @@ fn mods_card(cx: f32, y: f32, cw: f32, i: usize) -> [f32; 4] {
 
 /// A category chip under the Mods buttons: five across.
 fn mods_chip(cx: f32, y: f32, cw: f32, k: usize) -> [f32; 4] {
-    let w = (cw - 16.0) / 5.0;
+    let w = (cw - 20.0) / 6.0;
     [cx + k as f32 * (w + 4.0), y + 36.0, w, 22.0]
 }
 
@@ -1863,6 +1872,20 @@ fn draw_mod_glyph(ui: &mut crate::android_control_theme::Ui<'_>, i: usize, x: f3
             ui.stroke_rounded(x + 2.0 * u, y + 2.0 * u, 16.0 * u, 16.0 * u, 8.0 * u, 1.5 * u, c);
             ui.fill(x + 9.2 * u, y + 5.0 * u, 1.6 * u, 5.5 * u, c);
             ui.fill(x + 9.2 * u, y + 9.2 * u, 4.5 * u, 1.6 * u, c);
+        }
+        // Armor: a shield.
+        10 => {
+            ui.rounded(x + 3.0 * u, y + 2.0 * u, 14.0 * u, 12.0 * u, 3.0 * u, c);
+            for k in 0..5 {
+                ui.fill(x + (4.0 + k as f32 * 1.4) * u, y + (13.0 + k as f32 * 1.1) * u, (12.0 - 2.8 * k as f32) * u, 1.3 * u, c);
+            }
+        }
+        // Crosshair: four arms round a gap.
+        11 => {
+            ui.fill(x + 9.2 * u, y + 2.0 * u, 1.6 * u, 5.0 * u, c);
+            ui.fill(x + 9.2 * u, y + 13.0 * u, 1.6 * u, 5.0 * u, c);
+            ui.fill(x + 2.0 * u, y + 9.2 * u, 5.0 * u, 1.6 * u, c);
+            ui.fill(x + 13.0 * u, y + 9.2 * u, 5.0 * u, 1.6 * u, c);
         }
         _ => {
             ui.fill(x + 8.0 * u, y + 1.5 * u, 4.0 * u, 6.0 * u, c);
@@ -3088,6 +3111,17 @@ impl TouchUi {
                             return Some(InGameMenuAction::EditHud);
                         }
                     }
+                    let search = mods_search(cx, body_y, cw);
+                    if inside(search) {
+                        if !cfg::search().is_empty() && inside([search[0] + search[2] - 28.0, search[1], 28.0, search[3]]) {
+                            cfg::clear_search();
+                            cfg::set_search_focus(false);
+                            self.hub_scroll = 0.0;
+                            return Some(InGameMenuAction::EditHud);
+                        }
+                        cfg::set_search_focus(true);
+                        return Some(InGameMenuAction::EditModSearch);
+                    }
                     for (n, (hud, i)) in cfg::entries().into_iter().enumerate() {
                         let card = mods_card(cx, body_y, cw, n);
                         if !hud {
@@ -3097,12 +3131,25 @@ impl TouchUi {
                                 return Some(InGameMenuAction::OpenModSettings(i));
                             }
                             if inside(card) {
+                                if cfg::is_extra(i) {
+                                    return Some(InGameMenuAction::ToggleExtra(
+                                        i - cfg::BUNDLED.len(),
+                                    ));
+                                }
                                 cfg::bundled_toggle(i);
                                 return Some(InGameMenuAction::EditHud);
                             }
                             continue;
                         }
                         let gear = [card[0] + card[2] - 30.0, card[1], 30.0, card[3]];
+                        if i == cfg::CROSSHAIR && inside(gear) {
+                            // The crosshair is fixed in the middle: the gear changes its look.
+                            if !cfg::is_on(i) {
+                                cfg::toggle(i);
+                            }
+                            cfg::cycle_crosshair();
+                            return Some(InGameMenuAction::EditHud);
+                        }
                         if inside(gear) {
                             if !cfg::is_on(i) {
                                 cfg::toggle(i);
@@ -3365,7 +3412,7 @@ impl TouchUi {
             csx + 14.0,
             dy + 25.0,
             muted_c,
-            "LumiNyx Client",
+            &format!("LumiNyx Client · {} FPS", crate::android_mod_cfg::fps()),
         );
 
         // Active Control System Pill Badge in Header
@@ -3440,7 +3487,7 @@ impl TouchUi {
             3 => 350.0,
             5 => {
                 let rows = crate::android_mod_cfg::entries().len().div_ceil(2) as f32;
-                (80.0 + rows * 38.0 + 44.0).max(340.0)
+                (106.0 + rows * 38.0 + 44.0).max(340.0)
             }
             _ => 340.0,
         };
@@ -4264,7 +4311,7 @@ impl TouchUi {
             5 => {
                 // Tab 5: Mods (switch cards, a position panel per card, language)
                 use crate::android_mod_cfg as cfg;
-                let glyphs = [2usize, 1, 0, 4, 8, 3, 9, 7, 6, 5];
+                let glyphs = [2usize, 1, 0, 4, 8, 3, 9, 7, 6, 5, 10, 11];
                 if let Some(i) = cfg::selected() {
                     let l = mods_panel(cx, body_y, cw);
                     let on = cfg::is_on(i);
@@ -4375,11 +4422,32 @@ impl TouchUi {
                         format!("{all_n} mods · {on_n} on")
                     };
                     ui.text(Face::Regular, 9.0, cx, body_y + 62.0, muted_c, &summary);
+                    let sr = mods_search(cx, body_y, cw);
+                    let focus = cfg::search_focus();
+                    ui.rounded(sr[0], sr[1], sr[2], sr[3], 11.0, card_bg);
+                    ui.border(sr[0], sr[1], sr[2], sr[3], 11.0, if focus { accent } else { border_c });
+                    let query = cfg::search();
+                    if query.is_empty() && !focus {
+                        ui.text(
+                            Face::Regular,
+                            9.2,
+                            sr[0] + 10.0,
+                            sr[1] + 5.0,
+                            muted_c,
+                            if cfg::is_indonesian() { "Cari mod..." } else { "Search mods..." },
+                        );
+                    } else {
+                        let shown = if focus { format!("{query}|") } else { query.clone() };
+                        ui.text(Face::Regular, 9.6, sr[0] + 10.0, sr[1] + 5.0, text_c, &shown);
+                    }
+                    if !query.is_empty() {
+                        ui.text(Face::SemiBold, 10.0, sr[0] + sr[2] - 18.0, sr[1] + 5.0, muted_c, "x");
+                    }
                     let entries = cfg::entries();
                     for (n, (hud, i)) in entries.iter().copied().enumerate() {
                         let r = mods_card(cx, body_y, cw, n);
                         let on = if hud { cfg::is_on(i) } else { cfg::bundled_is_on(i) };
-                        let name = if hud { cfg::FEATURES[i].0 } else { cfg::BUNDLED[i].1 };
+                        let name = if hud { cfg::FEATURES[i].0 } else { cfg::bundled_name(i) };
                         ui.rounded(r[0], r[1], r[2], r[3], 10.0, if on { card_sel } else { card_bg });
                         ui.border(r[0], r[1], r[2], r[3], 10.0, if on { accent } else { border_c });
                         let text_x = if hud {
@@ -4403,9 +4471,20 @@ impl TouchUi {
                             r[1] + 19.0,
                             if on { accent_hi } else { muted_c },
                             &format!(
-                                "{} · {}",
-                                if hud { "HUD" } else { "Mod" },
-                                if on { "Enabled" } else { "Disabled" }
+                                "{} · {}{}",
+                                if hud {
+                                    "HUD"
+                                } else if cfg::is_extra(i) {
+                                    "Setting"
+                                } else {
+                                    "Mod"
+                                },
+                                if on { "Enabled" } else { "Disabled" },
+                                if hud && i == cfg::CROSSHAIR {
+                                    format!(" · {}/{}", cfg::crosshair_style() + 1, cfg::CROSSHAIR_STYLES)
+                                } else {
+                                    String::new()
+                                }
                             ),
                         );
                         // A stripe on the left tells them apart: cyan for LumiNyx's own HUD, violet
@@ -4416,7 +4495,16 @@ impl TouchUi {
                             2.5,
                             r[3] - 16.0,
                             1.2,
-                            color::hex(if hud { 0x22D3EE } else { 0xA78BFA }, 230),
+                            color::hex(
+                                if hud {
+                                    0x22D3EE
+                                } else if cfg::is_extra(i) {
+                                    0xFBBF24
+                                } else {
+                                    0xA78BFA
+                                },
+                                230,
+                            ),
                         );
                         if hud {
                             ui.icon(
@@ -4449,7 +4537,7 @@ impl TouchUi {
                             );
                         }
                     }
-                    let note_y = body_y + 80.0 + entries.len().div_ceil(2) as f32 * 38.0 + 2.0;
+                    let note_y = body_y + 106.0 + entries.len().div_ceil(2) as f32 * 38.0 + 2.0;
                     ui.text(
                         Face::Regular,
                         8.8,

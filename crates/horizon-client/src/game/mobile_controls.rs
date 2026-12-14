@@ -202,6 +202,14 @@ impl Game<'_> {
     pub(in crate::game) fn mobile_frame(&mut self, events: &dyn super::event_loop::EventLoopCtl) {
         self.mobile_init();
         self.mobile.ui.hub_visible = self.mobile.controls.settings.show_control_hub;
+        horizon_client::android_mod_cfg::set_fps(self.frame_reading().0);
+        horizon_client::android_mod_cfg::set_extra_state(
+            horizon_client::android_mod_cfg::EXTRAS
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.0.switch(&self.settings.extras) == Some(true))
+                .fold(0u32, |mask, (k, _)| mask | 1 << k),
+        );
         horizon_client::android_mod_cfg::set_has_settings(
             self.settings
                 .mods
@@ -1278,6 +1286,16 @@ impl Game<'_> {
                         horizon_client::options_ui::Page::StarlingExtraClient,
                     );
                 }
+                InGameMenuAction::EditModSearch => {
+                    mobile_platform::show(&horizon_client::android_mod_cfg::search());
+                }
+                InGameMenuAction::ToggleExtra(k) => {
+                    if let Some(extra) = horizon_client::android_mod_cfg::EXTRAS.get(k) {
+                        extra.0.cycle(&mut self.settings.extras, false);
+                        self.settings.save(&Self::options_path());
+                        self.apply_settings();
+                    }
+                }
                 InGameMenuAction::OpenModSettings(i) => {
                     let id = horizon_client::android_mod_cfg::BUNDLED[i].0;
                     if let Some(idx) = self
@@ -1746,6 +1764,17 @@ impl Game<'_> {
     /// Both naming dialogs (the editor's save-as and the hub's copy) type here
     /// instead of showing a keyboard inside the dialog.
     fn android_preset_typing(&mut self, out: &Output) -> bool {
+        // The Mods tab's search field, while the hub is open.
+        if horizon_client::android_mod_cfg::search_focus() {
+            if self.mobile.ui.floating_menu {
+                horizon_client::android_mod_cfg::search_typing(out);
+                if !horizon_client::android_mod_cfg::search_focus() {
+                    mobile_platform::hide();
+                }
+                return true;
+            }
+            horizon_client::android_mod_cfg::set_search_focus(false);
+        }
         let handled = horizon_client::android_control_ui::apply_editor_or_preset_output(
             self.mobile.controls.editor.as_mut(),
             self.mobile.ui.preset_dialog.as_mut(),

@@ -31,7 +31,7 @@ pub fn is_android_bundled(_id: &str) -> bool {
 }
 
 #[cfg(target_os = "android")]
-pub const ANDROID_BUNDLED: [&str; 16] = [
+pub const ANDROID_BUNDLED: [&str; 14] = [
     "zoom",
     "recipes",
     "smartf3",
@@ -42,12 +42,10 @@ pub const ANDROID_BUNDLED: [&str; 16] = [
     "visuality_horizon",
     "punchy",
     "freelook",
-    "cinematic_interactions",
     "eatinganimation",
     "veinminer",
     "liteminer",
     "rightharvest",
-    "customhud",
 ];
 /// Why a native mod installed in [`NATIVE_DIR`] doesn't run in this game.
 #[cfg(not(target_os = "android"))]

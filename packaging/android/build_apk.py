@@ -88,12 +88,10 @@ BUILTIN_NATIVE_MODS = (
     "visuality_horizon",
     "punchy",
     "freelook",
-    "cinematic_interactions",
     "eatinganimation",
     "veinminer",
     "liteminer",
     "rightharvest",
-    "customhud",
 )
 
 

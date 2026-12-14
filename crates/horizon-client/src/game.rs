@@ -8314,6 +8314,8 @@ impl Game<'_> {
         // Over the keyboard's lift: the note stays at the top.
         self.draw_imports(&mut batch);
         self.resolve_inline_profiles(&batch.inline_profiles);
+        #[cfg(target_os = "android")]
+        self.draw_screen_fade(&mut batch);
         batch
     }
     fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {

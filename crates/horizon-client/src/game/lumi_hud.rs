@@ -1,5 +1,5 @@
-//! LumiNyx HUD: FPS, CPS, keystrokes, coordinates, effects, ping, clock, memory, item count and
-//! speed, drawn by the client itself. The hub's Mods tab switches each box on and moves it
+//! LumiNyx HUD: FPS, CPS, keystrokes, coordinates, effects, ping, clock, memory, item count,
+//! speed, armour durability and a crosshair, drawn by the client itself. The hub's Mods tab switches each box on and moves it
 //! (`android_mod_cfg`).
 use super::Game;
 use horizon_client::{android_mod_cfg, extras::Corner, extras_hud::Corners, hud::HudBatch, lang};
@@ -21,6 +21,8 @@ const WARN: u32 = 0xFF5555;
 const BACKGROUND: u32 = 0x7800_0000;
 
 thread_local! {
+    /// The screen last drawn and when it changed, for the fade-in of a new one.
+    static SCREEN_AT: RefCell<Option<(super::Screen, bool, Instant)>> = const { RefCell::new(None) };
     static HELD: Cell<u16> = const { Cell::new(0) };
     static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
     /// Memory (MB) and ping (ms) are read about once a second.
@@ -142,7 +144,8 @@ impl Game<'_> {
         if STARTED.get().is_none() {
             STARTED.set(Some(Instant::now()));
         }
-        let on: [bool; 10] = std::array::from_fn(android_mod_cfg::is_on);
+        let on: [bool; 12] = std::array::from_fn(android_mod_cfg::is_on);
+        horizon_client::hud_layout::set_custom_crosshair(on[android_mod_cfg::CROSSHAIR]);
         if !on.iter().any(|b| *b) {
             return;
         }
@@ -213,6 +216,31 @@ impl Game<'_> {
                 None => format!("{}: -", if id { "Memori" } else { "Memory" }),
             };
             self.lumi_box(batch, corners, tl, 7, &[(text, WHITE)]);
+        }
+        if on[10] {
+            let id = android_mod_cfg::is_indonesian();
+            let names = if id {
+                ["Helm", "Baju", "Celana", "Sepatu"]
+            } else {
+                ["Head", "Chest", "Legs", "Feet"]
+            };
+            let mut lines: Lines = Vec::new();
+            for (name, piece) in names.iter().zip(&self.armor) {
+                let Some(stack) = piece else { continue };
+                let max = self.items().get(&stack.item).map_or(0, |i| i.max_damage);
+                if max == 0 {
+                    continue;
+                }
+                let left = max.saturating_sub(stack.damage) * 100 / max;
+                lines.push((
+                    format!("{name}: {left}%"),
+                    if left < 20 { WARN } else { WHITE },
+                ));
+            }
+            self.lumi_box(batch, corners, tl, 10, &lines);
+        }
+        if on[11] {
+            self.lumi_crosshair(batch);
         }
         if on[9] {
             let speed = self.lumi_speed();
@@ -292,6 +320,69 @@ impl Game<'_> {
     }
 
     /// The player's horizontal speed in blocks per second, measured every quarter second.
+    /// A new screen (pause, options, inventory, back to the game) fades in from dark.
+    #[cfg(target_os = "android")]
+    pub(super) fn draw_screen_fade(&self, batch: &mut HudBatch) {
+        use horizon_client::android_control_theme::motion;
+        if motion::game_animations_disabled() || !horizon_client::lumi_title::enabled() {
+            return;
+        }
+        let now = (self.screen, self.title.is_some());
+        let started = SCREEN_AT.with_borrow_mut(|s| match *s {
+            Some((screen, title, at)) if (screen, title) == now => at,
+            _ => {
+                let at = Instant::now();
+                *s = Some((now.0, now.1, at));
+                at
+            }
+        });
+        const FADE: f32 = 0.18;
+        let t = started.elapsed().as_secs_f32() / FADE;
+        if t >= 1.0 {
+            return;
+        }
+        let alpha = (0.6 * (1.0 - motion::ease_out_cubic(t)) * 255.0) as u32;
+        let (w, h) = (batch.width, batch.height);
+        self.native_fill(batch, [0.0, 0.0, w, h], alpha << 24);
+    }
+
+    /// The crosshair in the middle of the screen: shape `style % 4`, colour `style / 4`.
+    fn lumi_crosshair(&self, batch: &mut HudBatch) {
+        let style = android_mod_cfg::crosshair_style();
+        let rgb = [0xFFFFFF, 0x22D3EE, 0xF87171][usize::from(style / 4)];
+        let argb = 0xFF00_0000 | rgb;
+        let ox = ((batch.width - 1.0) / 2.0).trunc();
+        let oy = ((batch.height - 1.0) / 2.0).trunc();
+        let rects: &[[f32; 4]] = match style % 4 {
+            0 => &[
+                [0.0, -6.0, 1.0, 4.0],
+                [0.0, 3.0, 1.0, 4.0],
+                [-6.0, 0.0, 4.0, 1.0],
+                [3.0, 0.0, 4.0, 1.0],
+            ],
+            1 => &[[-1.0, -1.0, 3.0, 3.0]],
+            2 => &[
+                [-2.0, -4.0, 5.0, 1.0],
+                [-2.0, 4.0, 5.0, 1.0],
+                [-4.0, -2.0, 1.0, 5.0],
+                [4.0, -2.0, 1.0, 5.0],
+                [-3.0, -3.0, 1.0, 1.0],
+                [3.0, -3.0, 1.0, 1.0],
+                [-3.0, 3.0, 1.0, 1.0],
+                [3.0, 3.0, 1.0, 1.0],
+            ],
+            _ => &[
+                [-1.0, -7.0, 3.0, 4.0],
+                [-1.0, 4.0, 3.0, 4.0],
+                [-7.0, -1.0, 4.0, 3.0],
+                [4.0, -1.0, 4.0, 3.0],
+            ],
+        };
+        for [dx, dy, w, h] in rects {
+            self.native_fill(batch, [ox + dx, oy + dy, *w, *h], argb);
+        }
+    }
+
     fn lumi_speed(&self) -> f64 {
         let Some(p) = self.native_player() else {
             return 0.0;

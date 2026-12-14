@@ -10,7 +10,7 @@ use std::{
 };
 
 /// Card label and file key, in the order the HUD asks for them.
-pub const FEATURES: [(&str, &str); 10] = [
+pub const FEATURES: [(&str, &str); 12] = [
     ("FPS", "fps"),
     ("CPS", "cps"),
     ("Keystrokes", "keys"),
@@ -21,6 +21,8 @@ pub const FEATURES: [(&str, &str); 10] = [
     ("Memory", "mem"),
     ("Items", "items"),
     ("Speed", "speed"),
+    ("Armor %", "armor"),
+    ("Crosshair", "crosshair"),
 ];
 
 const N: usize = FEATURES.len();
@@ -205,6 +207,47 @@ pub fn toggle_language() {
     let id = !is_indonesian();
     LANG.store(if id { 2 } else { 1 }, Ordering::Relaxed);
     write_key("lang", if id { "id" } else { "en" });
+}
+
+static FPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The game's frames per second, shown under the hub's title.
+pub fn set_fps(fps: u32) {
+    FPS.store(fps, Ordering::Relaxed);
+}
+
+pub fn fps() -> u32 {
+    FPS.load(Ordering::Relaxed)
+}
+
+/// Index of the crosshair box in [`FEATURES`].
+pub const CROSSHAIR: usize = 11;
+/// How many crosshair looks there are: 4 shapes in 3 colours.
+pub const CROSSHAIR_STYLES: u8 = 12;
+
+static CROSSHAIR_STYLE: AtomicU8 = AtomicU8::new(255);
+
+/// The crosshair look, 0 to 11: shape `style % 4` (cross, dot, circle, thick plus), colour
+/// `style / 4` (white, cyan, red).
+pub fn crosshair_style() -> u8 {
+    let v = CROSSHAIR_STYLE.load(Ordering::Relaxed);
+    if v < CROSSHAIR_STYLES {
+        return v;
+    }
+    let text = std::fs::read_to_string(path()).unwrap_or_default();
+    let style = read_value(&text, "crosshair.style")
+        .and_then(|v| v.parse::<u8>().ok())
+        .filter(|v| *v < CROSSHAIR_STYLES)
+        .unwrap_or(0);
+    CROSSHAIR_STYLE.store(style, Ordering::Relaxed);
+    style
+}
+
+/// Switches to the next crosshair look.
+pub fn cycle_crosshair() {
+    let next = (crosshair_style() + 1) % CROSSHAIR_STYLES;
+    CROSSHAIR_STYLE.store(next, Ordering::Relaxed);
+    write_key("crosshair.style", &next.to_string());
 }
 
 /// Graphics level: 0 low, 1 medium, 2 high; 255 until read from the file.
@@ -500,18 +543,16 @@ pub fn command(_name: &str) {}
 
 /// A mod that comes with the APK: its id in `horizon-mods.txt`, its name, and its category
 /// (1 Info, 2 Visual, 3 Gameplay).
-pub const BUNDLED: [(&str, &str, u8); 16] = [
+pub const BUNDLED: [(&str, &str, u8); 14] = [
     ("jade", "Jade", 1),
     ("appleskin", "AppleSkin", 1),
     ("armorhud", "ArmorHUD", 1),
     ("smartf3", "SmartF3", 1),
-    ("customhud", "CustomHUD", 1),
     ("recipes", "Recipes", 1),
     ("zoom", "Zoom", 2),
     ("freelook", "Freelook", 2),
     ("freecam_plus", "Freecam+", 2),
     ("visuality_horizon", "Visuality", 2),
-    ("cinematic_interactions", "Cinematic", 2),
     ("eatinganimation", "EatingAnimation", 2),
     ("punchy", "Punchy", 3),
     ("veinminer", "VeinMiner", 3),
@@ -531,7 +572,9 @@ pub fn set_has_settings(ids: Vec<String>) {
 
 /// Whether bundled mod `i` has a settings page to open.
 pub fn has_settings(i: usize) -> bool {
-    let id = BUNDLED[i].0;
+    let Some((id, _, _)) = BUNDLED.get(i) else {
+        return false;
+    };
     HAS_SETTINGS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -540,7 +583,43 @@ pub fn has_settings(i: usize) -> bool {
 }
 
 /// The category chips of the Mods tab: 0 all, 1 Info, 2 Visual, 3 Gameplay, 4 the HUD boxes.
-pub const CHIPS: [&str; 5] = ["All", "Info", "Visual", "Gameplay", "HUD"];
+pub const CHIPS: [&str; 6] = ["All", "Info", "Visual", "Gameplay", "HUD", "Settings"];
+
+/// Game settings (Horizon's Extras) the Mods tab switches: the item, its English and its
+/// Indonesian name. They come after the bundled mods in the list of entries.
+pub const EXTRAS: [(crate::extras::Item, &str, &str); 9] = [
+    (crate::extras::Item::Fullbright, "Fullbright", "Fullbright"),
+    (crate::extras::Item::DynamicLights, "Dynamic Lights", "Cahaya Dinamis"),
+    (crate::extras::Item::OwnNameTag, "Own Name Tag", "Nama Sendiri"),
+    (crate::extras::Item::HideBlockParticles, "Hide Block Particles", "Sembunyi Partikel Blok"),
+    (crate::extras::Item::MouseTweaks, "Mouse Tweaks", "Mouse Tweaks"),
+    (crate::extras::Item::Sort, "Sort Inventory", "Urut Inventori"),
+    (crate::extras::Item::ChatAnimation, "Chat Animation", "Animasi Chat"),
+    (crate::extras::Item::ChatIndicator, "Chat Indicator", "Penanda Chat"),
+    (crate::extras::Item::AutoReconnect, "Auto Reconnect", "Sambung Ulang Otomatis"),
+];
+
+static EXTRA_ON: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The game says which of [`EXTRAS`] are on (bit `k` is `EXTRAS[k]`).
+pub fn set_extra_state(mask: u32) {
+    EXTRA_ON.store(mask, Ordering::Relaxed);
+}
+
+/// Whether entry `i` of the Mods tab is a game setting and not a bundled mod.
+pub fn is_extra(i: usize) -> bool {
+    i >= BUNDLED.len()
+}
+
+/// The name of a non-HUD entry (a bundled mod or a game setting).
+pub fn bundled_name(i: usize) -> &'static str {
+    match BUNDLED.get(i) {
+        Some(m) => m.1,
+        None => EXTRAS
+            .get(i - BUNDLED.len())
+            .map_or("", |e| if is_indonesian() { e.2 } else { e.1 }),
+    }
+}
 
 thread_local! {
     static CHIP: Cell<usize> = const { Cell::new(0) };
@@ -557,6 +636,51 @@ pub fn set_chip(k: usize) {
     CHIP.with(|c| c.set(k.min(CHIPS.len() - 1)));
 }
 
+static SEARCH: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static SEARCH_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the player typed in the Mods tab's search field.
+pub fn search() -> String {
+    SEARCH.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub fn clear_search() {
+    SEARCH.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Whether typing goes to the search field.
+pub fn search_focus() -> bool {
+    SEARCH_FOCUS.load(Ordering::Relaxed)
+}
+
+pub fn set_search_focus(on: bool) {
+    SEARCH_FOCUS.store(on, Ordering::Relaxed);
+}
+
+/// Applies keyboard `out` to the search field; false when it is not a search key.
+pub fn search_typing(out: &crate::android_control_keyboard::Output) -> bool {
+    use crate::android_control_keyboard::Output;
+    use winit::keyboard::KeyCode;
+    let mut text = SEARCH.lock().unwrap_or_else(|e| e.into_inner());
+    match out {
+        Output::Text(s) => {
+            for ch in s.chars() {
+                if !ch.is_control() && text.chars().count() < 24 {
+                    text.push(ch);
+                }
+            }
+        }
+        Output::Backspace | Output::Key(KeyCode::Backspace) => {
+            text.pop();
+        }
+        Output::Enter | Output::Close | Output::Key(KeyCode::Enter | KeyCode::Escape) => {
+            SEARCH_FOCUS.store(false, Ordering::Relaxed);
+        }
+        Output::Key(_) => {}
+    }
+    true
+}
+
 /// What the Mods tab lists for the selected chip: `(true, i)` is a HUD box, `(false, i)` a bundled mod.
 pub fn entries() -> Vec<(bool, usize)> {
     let chip = chip();
@@ -566,8 +690,18 @@ pub fn entries() -> Vec<(bool, usize)> {
             out.push((false, i));
         }
     }
+    if chip == 0 || chip == 5 {
+        out.extend((0..EXTRAS.len()).map(|k| (false, BUNDLED.len() + k)));
+    }
     if chip == 0 || chip == 4 {
         out.extend((0..N).map(|i| (true, i)));
+    }
+    let query = search().trim().to_lowercase();
+    if !query.is_empty() {
+        out.retain(|(hud, i)| {
+            let name = if *hud { FEATURES[*i].0 } else { bundled_name(*i) };
+            name.to_lowercase().contains(&query)
+        });
     }
     out
 }
@@ -578,6 +712,9 @@ fn bundled_dir() -> PathBuf {
 
 /// Whether bundled mod `i` is on in `horizon-mods.txt` (re-read at most every half second).
 pub fn bundled_is_on(i: usize) -> bool {
+    if is_extra(i) {
+        return EXTRA_ON.load(Ordering::Relaxed) >> (i - BUNDLED.len()) & 1 == 1;
+    }
     BUNDLED_ON.with_borrow_mut(|c| {
         if c.0.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
             let list = crate::mod_list::ModList::load(&bundled_dir());

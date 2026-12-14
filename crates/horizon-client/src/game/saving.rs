@@ -321,12 +321,29 @@ impl Game<'_> {
             Some(Stage::Writes) => 0.9,
             _ => 0.0,
         };
+        let lumi = horizon_client::lumi_title::enabled();
+        if lumi {
+            // The same sky as the other menus, under the text.
+            let (w, h) = (hud.width, hud.height);
+            horizon_client::ui::menu_background(&mut hud, &self.gui.atlas, 0.0, 0.0, w, h, false);
+        }
         horizon_client::level_loading::draw_progress(
             &mut hud,
             &self.gui.atlas,
             "Saving world...",
             progress,
         );
+        if lumi {
+            // The bar again over the plain green one: cyan into violet.
+            let atlas = &self.gui.atlas;
+            let (left, top) = ((hud.width / 2.0).trunc() - 100.0, (hud.height / 2.0).trunc() - 50.0 + 12.0);
+            hud.fill(atlas, left, top, 200.0, 2.0, 0xFF1B1530);
+            let done = (progress.clamp(0.0, 1.0) * 200.0).round();
+            hud.fill(atlas, left, top, done.min(100.0), 2.0, 0xFFF9E867);
+            if done > 100.0 {
+                hud.fill(atlas, left + 100.0, top, done - 100.0, 2.0, 0xFFFA8BA7);
+            }
+        }
         renderer.render(&loading_frame(&hud))?;
         Ok(())
     }
